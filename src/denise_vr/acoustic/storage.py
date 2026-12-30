@@ -17,6 +17,7 @@ from ..benchmark.dataset import session_dir, write_json
 from ..benchmark.models import MODELS
 from ..benchmark.prompts import PROMPTS, VERSION
 from . import BUFFER_PROFILES
+from .detectors import RMS, silero_info
 from .live import CONFIG_SHA256, TURBO
 from .stream import BLOCK, RATE
 
@@ -88,13 +89,31 @@ def read_pcm(folder, take):
     return pcm
 
 
+def capture_info(data):
+    """Validate provenance without loading detector weights or changing legacy data."""
+    threshold = data["threshold"]
+    if valid_number(threshold) and 0 < threshold <= 1:
+        rms = RMS(threshold).info
+        if data["version"] == 1 and "detector" not in data:
+            return rms
+        if data["version"] == 2 and data.get("detector") == rms:
+            return rms
+    elif threshold is None and data["version"] == 2:
+        info = data.get("detector")
+        if isinstance(info, dict):
+            version = info.get("onnxruntime")
+            if isinstance(version, str) and version and info == silero_info(version):
+                return info
+    raise ValueError("Incompatible capture detector or threshold")
+
+
 def load(folder, initial=None):
     path = folder / "acoustic.json"
     if initial is not None and not path.exists() and not path.is_symlink():
         return initial, {}
     data = json.loads(evidence(path))
-    if (data["version"] != 1 or data["prompt_version"] != VERSION or data["rate"] != RATE
-            or not valid_number(data["threshold"]) or not 0 < data["threshold"] <= 1
+    detector = capture_info(data)
+    if (data["prompt_version"] != VERSION or data["rate"] != RATE
             or data.get("buffer_profile", "default") not in BUFFER_PROFILES
             or data["model"]["config_sha256"] != CONFIG_SHA256
             or data["model"]["weights_sha256"] != MODELS[TURBO][2]):
@@ -102,9 +121,9 @@ def load(folder, initial=None):
     validate_condition(data["condition"])
     if initial:
         # Earlier sessions used arecord defaults and omitted this field.
-        data.setdefault("buffer_profile", "default")
-        if any(data[k] != initial[k] for k in initial if k != "takes"):
-            raise ValueError("Conditions, threshold, buffer profile or software changed. "
+        settings = {"buffer_profile": "default", **data, "detector": detector}
+        if any(settings[k] != initial[k] for k in initial if k not in ("takes", "version")):
+            raise ValueError("Conditions, detector, threshold, buffer profile or software changed. "
                              "Match the original settings or use a new session name.")
     speech = noise = 0
     lengths = {}

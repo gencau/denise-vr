@@ -2,6 +2,41 @@
 
 Run these commands on the Studio from the repository root after the README setup. Only the owner starts a hardware session. The three remote commands are `acoustic check`, `acoustic listen` and `acoustic record`. Each needs an explicit trusted SSH target. Local transcription, automated tests and replay never contact Denise. The application has no discovery, camera, motion, mixer or service-management path. Only you operate Denise using her usual controls. Stop if her behavior changes.
 
+## Optional Silero setup
+
+RMS is still the default and needs no detector model. To try Silero on either
+Mac, run these once from the project root while online.
+
+```sh
+uv sync --locked --extra silero
+uv run --locked --extra silero scripts/prepare_silero.py
+```
+
+The script extracts the ONNX file from the Silero VAD 6.3 wheel into ignored
+`models/silero-vad/`. It checks SHA-256
+`f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31`
+and runs a silent frame on the CPU. Rerun to verify an existing file offline.
+If verification fails, move the invalid file aside before preparing a fresh copy.
+No detector or transcription command downloads a model or requires PyTorch.
+Use `uv run --offline --extra silero` for Silero commands, including after a
+plain `uv sync` which can remove optional dependencies.
+
+On `check`, `listen` and `record`, omitting `--detector` selects `rms`.
+Only RMS accepts `--threshold`. Silero runs directly on the incoming audio
+at 16 kHz on the Mac CPU. It starts at a speech probability of 0.5 and
+releases below 0.35. It requires 250 ms of speech and 600 ms of quiet,
+rounded up to whole 32 ms frames. It includes 200 ms of available pre-roll
+and caps speech at ten seconds. An open tail is never padded for decoding.
+The decoder still receives the original audio resampled for Turbo.
+
+After opening the shared connection below, the owner can try these commands.
+Check reports active frames and peak speech probability without loading Whisper.
+
+```sh
+uv run --offline --extra silero denise-vr acoustic check --target denise --shared --buffer-profile short --detector silero
+uv run --offline --extra silero denise-vr acoustic listen --target denise --shared --buffer-profile short --detector silero
+```
+
 ## Open one authenticated connection on the Studio
 
 Replace `denise` throughout with the trusted SSH alias on the **same Mac** that
@@ -96,7 +131,7 @@ and config in `models/whisper-large-v3-turbo`. Run from the project root.
 uv run --offline denise-vr acoustic listen --target denise --shared
 ```
 
-The acoustic commands select FP16 Turbo explicitly. They ignore the local microphone
+Listen, record and replay select FP16 Turbo explicitly. They ignore the local microphone
 TOML and never download a model. Wait for **Receiving**, speak French and English,
 and leave at least 600 ms between phrases. Transcripts appear on stdout and
 diagnostics on stderr. Ctrl-C closes the capture channel and leaves the shared
@@ -112,7 +147,7 @@ Large backlogs drop incoming live phrases and invalidate recording takes.
 ## Record a condition
 
 Use a new session name for each combination of speaker, motion, background and
-distance, threshold and buffer profile. Pseudonyms and short background labels avoid personal details.
+distance, detector, threshold and buffer profile. Pseudonyms and short background labels avoid personal details.
 Get consent from everyone audible, including background speakers. Keep the
 room, surface, orientation, speaker and gain as consistent as possible.
 Measure from Denise's face. Omit distance if unknown and note deviations in
@@ -169,16 +204,18 @@ robot or network is needed. Each run verifies the recordings and writes a new
 private JSON report alongside the session. It prints aggregates. The report
 itself includes transcripts, so keep it private.
 
-Replay uses the saved threshold unless explicitly overridden. The second
+Replay uses the saved detector and settings unless explicitly overridden. The second
 command compares the older gate against the same unmodified WAVs. The report
 distinguishes the replay threshold from the capture threshold. Receiver
 timings always describe the original live run. Earlier recordings without
 a buffer profile used the default. To resume one, supply its original
-`--threshold 0.01` to the recorder.
+threshold to the recorder. Older sessions without detector metadata use RMS.
+When overriding a Silero session with `--detector rms`, the default threshold
+is 0.0005. Marking needs neither Silero nor Whisper.
 
 Use **marked** results to judge Whisper given the speech interval. Compare
-**automatic** results on the same annotated prompts to see what the baseline
-detector loses. It uses the selected RMS threshold, 200 ms of pre-roll, a 600 ms
+**automatic** results on the same annotated prompts to see what the selected
+detector loses. RMS uses the selected threshold, 200 ms of pre-roll, a 600 ms
 pause and a 10 s cap. A detection that overlaps the annotation contributes its
 text once. Several overlapping fragments are joined in time order. A missing
 phrase counts as an empty result. A phrase still open at take end is counted
@@ -199,8 +236,64 @@ as unfinished. Unmarked takes contribute signal and detector diagnostics only.
   Missing background, clipping or an invalid power ratio makes SNR unavailable.
 - Receiver latency starts when the final marked speech block reaches the Studio
   and ends at the last overlapping live result. It includes endpoint detection,
-  queuing and decoding. Offline timings measure only decoder calls and can
-  include first-call warm-up. A source timestamp is unavailable, so neither
+  queuing and decoding. Offline timings separate detection per whole take from
+  decoder time per marked interval or automatic phrase. They can include
+  first-call warm-up. A source timestamp is unavailable, so neither
   measures full acoustic end-to-end time. Compare median and p95 with counts.
 - Leave out any interrupted or dropped take and repeat it. Only accepted
   recordings can appear in reports. Share aggregate results only.
+
+## Compare RMS and Silero at 1 m
+
+For the walking-only baseline, replay the same four unmodified 15 s takes.
+Keep the full-scale transient in take 2. Check for 60 s of noise in each
+summary and identical dataset SHA-256 values. Count unfinished takes, capped
+phrases, triggers and nonempty outputs. This session has no speech to score.
+
+```sh
+uv run --offline denise-vr acoustic replay walking-1m --detector rms
+uv run --offline --extra silero denise-vr acoustic replay walking-1m --detector silero
+```
+
+The first MacBook replay of this minute reproduced four capped phrases,
+four false transcripts and four unfinished tails with RMS at 0.0005.
+Silero produced zero of each. Both runs included the same full-scale sample
+and had zero delivery gaps. These results cover walking noise only.
+
+Leave at least a second of quiet after a command. In a separate check of
+66 manually stopped Mac microphone clips, 55 ended with speech still open.
+Their final below-release periods lasted only 96–576 ms. Silero needs 19
+complete quiet frames (608 ms) to finish a phrase in this configuration.
+
+For speech, use the same consenting speaker, room, floor, orientation and
+1 m distance. Start with Denise standing still. In a separate owner-led
+session, repeat the 22 prompts during walking, with the owner controlling
+Denise independently. Keep the short buffer and collect matching noise in
+each condition. Use fresh names to keep these separate from walking-only data.
+
+```sh
+uv run --offline --extra silero denise-vr acoustic record still-1m-silero --detector silero --target denise --shared --buffer-profile short --speaker owner --motion stationary --background quiet --distance 1
+uv run --offline --extra silero denise-vr acoustic record walk-1m-silero --detector silero --target denise --shared --buffer-profile short --speaker owner --motion walking --background quiet --distance 1
+```
+
+Mark speech by ear independently of both detectors. Run this sequence for
+each session by changing the first line. Keep annotations fixed between replays.
+
+```sh
+session=still-1m-silero
+uv run --offline denise-vr acoustic mark "$session"
+uv run --offline denise-vr acoustic replay "$session" --detector rms
+uv run --offline --extra silero denise-vr acoustic replay "$session" --detector silero
+```
+
+Within each matching fingerprint, compare the same annotated prompt IDs.
+For each language, count commands gained and lost on exact and equivalent
+matches, misses, fragmented prompts and WER. Review missing annotations,
+unfinished takes and gaps separately. A quieter detector can also miss speech.
+
+For actual Studio latency, reuse matched live RMS recordings if available or
+repeat the two recording commands with `--detector rms` and new names ending
+in `-rms`. Mark and replay those sessions too. Compare receiver median, p95
+and sample counts across live capture detectors for each motion condition.
+Both replays of one session share the original receiver measurements.
+Keep RMS as the default pending review of both speech and noise results.

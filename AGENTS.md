@@ -33,6 +33,11 @@ work in progress in `openspec/changes/`. Update this guide as the project evolve
   model preparation. No microphone or robot access during replay. Share aggregate
   results only and leave the live model unchanged. Preserve published prompt IDs,
   wording and version when reusing an existing session.
+- Acoustic capture defaults to RMS. Silero VAD is opt-in on the Mac CPU.
+  Follow [the field guide](ACOUSTICS.md) for model setup and paired replay.
+  Keep identical audio and marks across detectors. Attribute receiver latency
+  to the original capture detector. Check speech as well as noise before
+  reconsidering the default.
 
 ## Roadmap in priority order
 

@@ -5,6 +5,7 @@ import numpy as np
 from ..benchmark.dataset import write_json
 from ..benchmark.prompts import PROMPTS, VERSION
 from ..benchmark.report import host_info
+from .detectors import prepare_detector
 from .live import receive, turbo
 from .signal import levels
 from .storage import (BY_ID, NOISE_SECONDS, SPEECH_SECONDS, accept, load, read_pcm,
@@ -17,11 +18,13 @@ def record(args):
     condition = dict(motion=args.motion, background=args.background,
                      distance_m=args.distance, speaker=args.speaker)
     validate_condition(condition)
+    detector = prepare_detector(args.detector, args.threshold)
     with session(args.session, create=True) as folder:
         print(f"Private session at {folder}. Accepted audio and measurements remain until deleted.")
         print("Only record consenting speakers. Motion is a label. You control Denise separately.")
         decode, identity = turbo()
-        initial = dict(version=1, prompt_version=VERSION, rate=RATE, threshold=args.threshold,
+        initial = dict(version=2, prompt_version=VERSION, rate=RATE,
+                       detector=detector.info, threshold=detector.info.get("threshold"),
                        buffer_profile=args.buffer_profile,
                        model=identity, host=host_info(), condition=condition, takes=[])
         data, _ = load(folder, initial)
@@ -43,7 +46,7 @@ def record(args):
             else:
                 continue
             pcm, times, events = receive(args.target, decode, seconds, shared=args.shared,
-                                         threshold=args.threshold, buffer_profile=args.buffer_profile)
+                                         detector=detector, buffer_profile=args.buffer_profile)
             info = levels(pcm, times)
             print(f"Capture closed. Peak {info['peak_dbfs']} dBFS, "
                   f"{info['clipped']} full-scale samples, {info['gaps']} delivery gaps.")

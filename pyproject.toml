@@ -12,6 +12,9 @@ dependencies = [
     "sounddevice>=0.5",
 ]
 
+[project.optional-dependencies]
+silero = ["onnxruntime==1.32.0"]
+
 [project.scripts]
 denise-vr = "denise_vr.cli:main"
 

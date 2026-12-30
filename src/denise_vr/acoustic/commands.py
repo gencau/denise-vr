@@ -1,7 +1,6 @@
 """Only explicit remote subcommands can request a microphone."""
 
 import argparse
-import math
 import sys
 
 from . import BUFFER_PROFILES, THRESHOLD
@@ -29,8 +28,10 @@ def add_acoustic(commands):
         remote.add_argument("--target", required=True, help="Trusted SSH host alias or user@host")
         remote.add_argument("--shared", action="store_true",
                             help="Require the authenticated OpenSSH session from ACOUSTICS.md")
-        remote.add_argument("--threshold", type=rms_threshold, default=THRESHOLD,
-                            help="Denise microphone RMS threshold (default %(default)s)")
+        remote.add_argument("--detector", choices=("rms", "silero"), default="rms",
+                            help="Speech detector (default rms)")
+        remote.add_argument("--threshold", type=rms_threshold,
+                            help=f"Linear threshold for RMS only (default {THRESHOLD})")
         remote.add_argument("--buffer-profile", choices=BUFFER_PROFILES, default="default",
                             help="ALSA defaults or short (20 ms period, 80 ms buffer)")
     record.add_argument("--speaker", required=True, help="Pseudonym")
@@ -45,14 +46,16 @@ def add_acoustic(commands):
     mark.set_defaults(handler=mark_takes)
     replay = actions.add_parser("replay", help="Compare marked and detected speech offline")
     replay.add_argument("session")
+    replay.add_argument("--detector", choices=("rms", "silero"),
+                        help="Offline detector (default uses the capture detector)")
     replay.add_argument("--threshold", type=rms_threshold,
-                        help="Offline RMS override (default uses the recording threshold)")
+                        help="RMS only (default uses recorded threshold or 0.0005)")
     replay.set_defaults(handler=replay_takes)
 
 
 def replay_takes(args):
     from .replay import replay
-    replay(args.session, args.threshold)
+    replay(args.session, args.threshold, args.detector)
 
 
 def record_takes(args):
@@ -66,20 +69,24 @@ def mark_takes(args):
 
 
 def listen_live(args):
+    from .detectors import prepare_detector
     from .live import turbo, receive
     from .stream import destination
 
     destination(args.target)
+    detector = prepare_detector(args.detector, args.threshold)
     decode, _ = turbo()
-    receive(args.target, decode, shared=args.shared, threshold=args.threshold,
+    receive(args.target, decode, shared=args.shared, detector=detector,
             buffer_profile=args.buffer_profile)
 
 
 def diagnose(args):
+    from .detectors import prepare_detector
     from .stream import frames
     from .signal import check_detector, levels, print_arrivals
     import numpy as np
 
+    detector = prepare_detector(args.detector, args.threshold)
     times, blocks = zip(*frames(args.target, 5, shared=args.shared, buffer_profile=args.buffer_profile))
     info = levels(np.concatenate(blocks), times)
     print(f"Requested buffer profile {args.buffer_profile} | "
@@ -92,10 +99,6 @@ def diagnose(args):
         raise RuntimeError("Digital silence for 5 s at 48 kHz mono PCM16. Check microphone routing.")
     print("48 kHz mono PCM16 | {seconds:.2f} s | RMS {rms_dbfs} dBFS | peak {peak_dbfs} dBFS | "
           "full-scale samples {clipped} | arrival gaps over 100 ms {gaps}".format(**info))
-    detector = check_detector(blocks, args.threshold)
-    print(f"Threshold {args.threshold:g} ({20 * math.log10(args.threshold):.2f} dBFS) | "
-          f"active 20 ms blocks {detector['active']}/{len(blocks)} | "
-          f"max block RMS {detector['max_dbfs']} dBFS | "
-          f"completed phrases {detector['phrases']} | open at end {detector['unfinished']}")
+    check_detector(blocks, detector)
     if info["clipped"] or info["gaps"]:
         print("Check clipping or uneven audio delivery before recording.", file=sys.stderr)

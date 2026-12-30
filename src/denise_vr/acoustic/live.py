@@ -8,12 +8,13 @@ from time import monotonic
 
 import numpy as np
 
-from ..audio import Segmenter, at_16khz
+from ..audio import at_16khz
 from ..benchmark.models import MODELS, check_models
 from ..config import Settings
 from ..recognition import prepare
 from . import THRESHOLD
-from .stream import BLOCK, RATE, frames
+from .detectors import RMS
+from .stream import RATE, frames
 
 TURBO = "large-v3-turbo"
 CONFIG_SHA256 = "b34fc29e4e11e0a25e812775dd67f4dd16fc2c8eb43d28ae25ff7d660ecb6379"
@@ -28,14 +29,7 @@ def turbo():
     return prepare(Settings(model=path, language="auto")), identity
 
 
-def push(detector, block, end):
-    """Return half-open sample offsets and the same float samples as the Mac detector."""
-    phrase = detector.push(block.astype(np.float32) / 32768)
-    if phrase is not None:
-        return end - len(phrase), end, phrase
-
-
-def receive(target, decode, seconds=None, *, shared=False, threshold=THRESHOLD,
+def receive(target, decode, seconds=None, *, shared=False, threshold=THRESHOLD, detector=None,
             buffer_profile="default"):
     """A bounded take retains raw audio in memory. Live listening keeps only pending speech."""
     recording = seconds is not None
@@ -43,16 +37,17 @@ def receive(target, decode, seconds=None, *, shared=False, threshold=THRESHOLD,
     pending = Queue(maxsize=2)
     done, stop = Event(), Event()
     errors = []
+    detector = detector if detector is not None else RMS(threshold)
+    detector.reset()
 
     def read():
-        detector = Segmenter(threshold)
         try:
             source = frames(target, seconds, stop=stop, shared=shared, buffer_profile=buffer_profile)
-            for index, (arrival, pcm) in enumerate(source, 1):
+            for arrival, pcm in source:
                 if recording:
                     blocks.append(pcm)
                     arrivals.append(arrival)
-                event = push(detector, pcm, index * BLOCK)
+                event = detector.push(pcm)
                 if event is None:
                     continue
                 try:
@@ -73,20 +68,23 @@ def receive(target, decode, seconds=None, *, shared=False, threshold=THRESHOLD,
             if errors:
                 raise errors[0]
             try:
-                start, end, samples = pending.get(timeout=0.1)
+                phrase = pending.get(timeout=0.1)
             except Empty:
                 continue
-            text = decode(at_16khz(samples, RATE)).strip()
+            text = decode(at_16khz(phrase.samples, RATE)).strip()
             if recording:
                 if text:
-                    emissions.append({"start": start, "end": end, "time": monotonic()})
+                    emissions.append({"start": phrase.start, "end": phrase.end, "time": monotonic()})
             elif text:
                 print(text, flush=True)
         if errors:
             raise errors[0]
+        if recording and detector.unfinished:
+            print("Unfinished phrase at take end. Skipped decoding the tail.", file=sys.stderr)
     finally:
         stop.set()
         reader.join()
+        detector.reset()
     if recording:
         origin = arrivals[0]
         for event in emissions:

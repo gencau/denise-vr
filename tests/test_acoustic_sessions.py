@@ -18,7 +18,7 @@ def answers(monkeypatch, *responses):
     monkeypatch.setattr("builtins.input", lambda _: next(prompts))
 
 
-def take(target, decode, seconds, *, shared=False, threshold=0.0005, buffer_profile="default"):
+def take(target, decode, seconds, *, shared=False, detector=None, buffer_profile="default"):
     raw = np.zeros(seconds * 48000, dtype=np.int16)
     events = []
     if seconds == storage.SPEECH_SECONDS:
@@ -77,9 +77,9 @@ def test_private_resume(folder, monkeypatch):
 
 
 def test_shared_recording_retains_accepted_take_after_disconnect(folder, monkeypatch):
-    def interrupted(target, decode, seconds, *, shared, threshold, buffer_profile):
+    def interrupted(target, decode, seconds, *, shared, detector, buffer_profile):
         assert shared and target == "duck"
-        assert (threshold, buffer_profile) == (0.0005, "default")
+        assert (detector.info["threshold"], buffer_profile) == (0.0005, "default")
         if seconds == storage.NOISE_SECONDS:
             return take(target, decode, seconds)
         raise RuntimeError("Shared SSH session lost")
@@ -162,13 +162,17 @@ def test_record_settings_and_old_session_replay(folder, monkeypatch):
     assert main([*ARGS, "--threshold", "0.0008", "--buffer-profile", "short"]) == 0
     data, _ = storage.load(folder)
     assert data["threshold"] == 0.0008 and data["buffer_profile"] == "short"
-    assert recorder.receive.call_args.kwargs == dict(shared=False, threshold=0.0008,
-                                                     buffer_profile="short")
+    kwargs = recorder.receive.call_args.kwargs
+    assert not kwargs["shared"] and kwargs["buffer_profile"] == "short"
+    assert kwargs["detector"].info == data["detector"] == {
+        "name": "rms", "version": 1, "threshold": 0.0008}
     assert main([*ARGS, "--threshold", "0.0008"]) == 1
     assert main([*ARGS, "--buffer-profile", "short"]) == 1
 
     # Reproduce the previous manifest format, with no buffer field and a quiet take.
     data.pop("buffer_profile")
+    data.pop("detector")
+    data["version"] = 1
     data["threshold"] = 0.01
     data["takes"] = []
     pcm, times, _ = take(None, None, storage.SPEECH_SECONDS)
@@ -188,6 +192,10 @@ def test_record_settings_and_old_session_replay(folder, monkeypatch):
     assert comparison["dataset_sha256"] == baseline["dataset_sha256"]
     assert (folder / "acoustic.json").read_bytes() == original
     assert np.array_equal(storage.read_pcm(folder, data["takes"][0]), pcm)
+    answers(monkeypatch, "", "a", "q")
+    assert main([*ARGS, "--threshold", "0.01"]) == 0
+    resumed, _ = storage.load(folder)
+    assert resumed["version"] == 1 and len(resumed["takes"]) == 2
 
 
 def test_live_quiet_signal_preserved(monkeypatch):
@@ -208,3 +216,93 @@ def test_live_quiet_signal_preserved(monkeypatch):
         assert np.array_equal(raw, pcm)
     decode.assert_called_once()
     assert np.max(np.abs(decode.call_args.args[0])) < 0.002
+
+
+def test_silero_recording_and_model_free_annotations(folder, monkeypatch):
+    from denise_vr.acoustic import silero
+
+    args = [*ARGS, "--shared", "--buffer-profile", "short", "--detector", "silero"]
+    model = Mock(version="1.32.0")
+    factory = Mock(return_value=model)
+    monkeypatch.setattr(silero, "Model", factory)
+    assert main([*args, "--threshold", "0.01"]) == 1
+    factory.assert_not_called()
+    answers(monkeypatch, "n", "", "", "a", "q")
+    assert main(args) == 0
+    data, _ = storage.load(folder)
+    assert data["version"] == 2 and data["threshold"] is None
+    assert data["detector"]["sha256"] == silero.SHA256
+    assert data["detector"]["onnxruntime"] == "1.32.0"
+    assert recorder.receive.call_args.kwargs["shared"]
+    assert len(list(folder.glob("*.wav"))) == 1
+    assert storage.read_pcm(folder, data["takes"][0]).tobytes() == take(None, None, 8)[0].tobytes()
+    recorder.receive.reset_mock()
+    assert main(args[:-2]) == 1
+    model.version = "other"
+    assert main(args) == 1
+    recorder.receive.assert_not_called()
+    model.version = "1.32.0"
+    answers(monkeypatch, "", "a", "q")
+    assert main(args) == 0
+    factory.side_effect = AssertionError("Marking should not load a model")
+    answers(monkeypatch, "1 2", "1 2")
+    assert main(["acoustic", "mark", "pilot"]) == 0
+    data, marks = storage.load(folder)
+    assert len(marks) == 2
+    data["detector"]["sha256"] = "wrong"
+    dataset.write_json(folder / "acoustic.json", data)
+    with pytest.raises(ValueError, match="detector"):
+        storage.load(folder)
+
+
+
+@pytest.mark.parametrize("capture", ["rms", "silero"])
+def test_paired_replay_and_attribution(capture, folder, monkeypatch, capsys):
+    from denise_vr.acoustic import replay, silero, stream
+
+    monkeypatch.setattr(silero, "Model", lambda: Mock(version="1.32.0", probability=lambda f: 0))
+    answers(monkeypatch, "n", "a", "", "a", "q")
+    assert main([*ARGS, "--detector", capture]) == 0
+    answers(monkeypatch, "1 2")
+    assert main(["acoustic", "mark", "pilot"]) == 0
+    original = (folder / "acoustic.json").read_bytes()
+    forbid = Mock(side_effect=AssertionError("Unexpected capture"))
+    monkeypatch.setattr(stream, "frames", forbid)
+    monkeypatch.setattr(live, "frames", forbid)
+    monkeypatch.setattr(live, "receive", forbid)
+    decode = Mock(return_value="Denise assis")
+    monkeypatch.setattr(replay, "turbo", lambda: (decode, MODEL))
+    monkeypatch.setattr(replay, "host_info", lambda: {})
+    capsys.readouterr()
+    other = "silero" if capture == "rms" else "rms"
+    default = json.loads(replay.replay("pilot").read_bytes())
+    assert default["replay_detector"]["name"] == capture
+    assert main(["acoustic", "replay", "pilot", "--detector", other]) == 0
+    output = capsys.readouterr()
+    assert "Denise assis" not in output.out + output.err
+    assert f"Capture and receiver timing | {capture}" in output.out
+    assert decode.call_count == 3  # Two marked controls and one automatic RMS event.
+    reports = list(folder.glob("acoustic-report-*.json"))
+    assert len(reports) == 2 and all(not p.stat().st_mode & 0o077 for p in reports)
+    for path in reports:
+        report = json.loads(path.read_bytes())
+        assert report["dataset_sha256"] == default["dataset_sha256"]
+        assert report["capture_detector"]["name"] == report["receiver_detector"] == capture
+        summary = report["summary"]
+        assert summary["receiver"]["median_ms"] == 1220
+        assert summary["offline_detector_per_take"]["count"] == 2
+        assert summary["noise"]["nonempty_per_min"] == 0
+        assert summary["offline_marked"]["count"] == 1
+        fr = summary["languages"]["fr"]
+        assert fr["marked"]["exact"] == 1
+        if report["replay_detector"]["name"] == "silero":
+            assert summary["offline_events"] is None and fr["missed"] == 1
+            assert fr["automatic"]["exact"] == 0 and fr["automatic"]["wer"] == 1
+            assert report["threshold"] is None
+        else:
+            assert fr["automatic"]["equivalent"] == 1 and not fr["missed"]
+            assert report["threshold"] == 0.0005
+    assert (folder / "acoustic.json").read_bytes() == original
+    args = [] if capture == "silero" else ["--detector", "silero"]
+    assert main(["acoustic", "replay", "pilot", *args, "--threshold", "0.01"]) == 1
+    forbid.assert_not_called()

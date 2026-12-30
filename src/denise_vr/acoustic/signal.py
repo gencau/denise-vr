@@ -2,7 +2,6 @@
 
 import numpy as np
 
-from ..audio import Segmenter
 from .stream import RATE
 
 
@@ -32,13 +31,19 @@ def print_arrivals(times):
     print(" ".join(f"{(t - times[0]) * 1000:.1f}/{size}" for t, size in zip(arrivals, sizes)))
 
 
-def check_detector(blocks, threshold):
-    detector = Segmenter(threshold)
-    samples = np.asarray(blocks, dtype=np.float32) / 32768
-    rms = np.sqrt(np.mean(samples * samples, axis=1))
-    phrases = sum(detector.push(block) is not None for block in samples)
-    return {"active": int(np.count_nonzero(rms >= threshold)), "max_dbfs": db(float(rms.max())**2),
-            "phrases": phrases, "unfinished": bool(detector.blocks)}
+def check_detector(blocks, detector):
+    phrases = sum(detector.push(block) is not None for block in blocks)
+    if detector.info["name"] == "rms":
+        threshold = detector.info["threshold"]
+        samples = np.asarray(blocks, dtype=np.float32) / 32768
+        rms = np.sqrt(np.mean(samples * samples, axis=1))
+        activity = (f"Threshold {threshold:g} ({20 * np.log10(threshold):.2f} dBFS) | "
+                    f"active 20 ms blocks {np.count_nonzero(rms >= threshold)}/{len(blocks)} | "
+                    f"max block RMS {db(float(rms.max())**2)} dBFS")
+    else:
+        activity = (f"Silero active 32 ms frames {detector.active}/{detector.frames} | "
+                    f"peak speech probability {detector.peak:.3f}")
+    print(f"{activity} | completed phrases {phrases} | open at end {detector.unfinished}")
 
 
 def power(pcm):

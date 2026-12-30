@@ -4,18 +4,19 @@ from datetime import datetime, timezone
 import hashlib
 import json
 from statistics import median
-from time import perf_counter
+from time import perf_counter, perf_counter_ns
 from uuid import uuid4
 
-from ..audio import Segmenter, at_16khz
+from ..audio import at_16khz
 from ..benchmark.dataset import write_json
 from ..benchmark.repeatability import EQUIVALENCE_VERSION, FRENCH_VARIANTS, latency, score_trial
 from ..benchmark.report import host_info
 from ..recognition import DECODE_OPTIONS, MAX_COMPRESSION_RATIO
 from . import THRESHOLD
-from .live import push, turbo
+from .detectors import RMS, describe, prepare_detector
+from .live import turbo
 from .signal import levels, noise_rates, power, snr, spectrum
-from .storage import BY_ID, load, read_pcm, session
+from .storage import BY_ID, capture_info, load, read_pcm, session
 from .stream import BLOCK, RATE
 
 
@@ -26,17 +27,19 @@ def transcribe(decode, signal):
     return {"text": text, "decode_ms": (perf_counter() - start) * 1000}
 
 
-def detect(pcm, decode, threshold):
-    detector = Segmenter(threshold)
-    events = []
-    for i, block in enumerate(pcm.reshape(-1, BLOCK), 1):
-        elapsed = detector.elapsed
-        event = push(detector, block, i * BLOCK)
-        if event is not None:
-            start, end, phrase = event
-            events.append({"start": start, "end": end, "capped": elapsed + 1 >= 500,
-                           **transcribe(decode, phrase)})
-    return events, bool(detector.blocks)
+def detect(pcm, decode, detector):
+    detector.reset()
+    try:
+        # Takes are bounded. Finish timing detection before any decoder work.
+        start = perf_counter_ns()
+        phrases = [p for block in pcm.reshape(-1, BLOCK) if (p := detector.push(block))]
+        elapsed_ms = (perf_counter_ns() - start) / 1_000_000
+        unfinished = detector.unfinished
+    finally:
+        detector.reset()
+    events = [{"start": p.start, "end": p.end, "capped": p.capped,
+               **transcribe(decode, p.samples)} for p in phrases]
+    return events, unfinished, elapsed_ms
 
 
 def receiver_delay(take, start, end):
@@ -49,11 +52,13 @@ def receiver_delay(take, start, end):
     return round(delay * 1000, 2), None
 
 
-def evaluate(take, pcm, bounds, decode, threshold=THRESHOLD):
-    events, unfinished = detect(pcm, decode, threshold)
+def evaluate(take, pcm, bounds, decode, detector=None):
+    if detector is None:
+        detector = RMS(THRESHOLD)
+    events, unfinished, detector_ms = detect(pcm, decode, detector)
     key = take["id"]
     row = {"id": key, "levels": levels(pcm, take["arrivals"]), "events": events,
-           "unfinished": unfinished}
+           "unfinished": unfinished, "detector_ms": detector_ms}
     if key not in BY_ID:
         return {**row, "noise_power": power(pcm), "spectrum": spectrum(pcm)}
     if key not in bounds:
@@ -104,6 +109,7 @@ def summarize(rows):
             "outside": sum(r["outside"] for r in group),
         }
     receiver = [{"decode_ms": r["receiver_ms"]} for r in paired if r["receiver_ms"] is not None]
+    detection = [{"decode_ms": r["detector_ms"]} for r in rows]
     automatic = [e for row in rows for e in row["events"]]
     ratios = [row["snr_db"] for row in paired if row["snr_db"] is not None]
     noise_levels = [row["levels"]["rms_dbfs"] for row in noise
@@ -119,6 +125,7 @@ def summarize(rows):
         "gaps": sum(r["levels"]["gaps"] for r in rows),
         "full_scale_samples": sum(r["levels"]["clipped"] for r in rows),
         "receiver": latency(receiver) if receiver else None,
+        "offline_detector_per_take": latency(detection) if detection else None,
         "offline_marked": latency([r["marked"] for r in paired]) if paired else None,
         "offline_events": latency(automatic) if automatic else None,
         "end_to_end_unavailable": "No synchronized source timestamps",
@@ -151,36 +158,41 @@ def display(summary):
             s = group[mode]
             print(f"  {mode} | {s['clips']} clips | WER {s['wer']:.1%} | "
                   f"exact {s['exact']}/{s['commands']} | equivalent {s['equivalent']}/{s['commands']}")
-    for key in ("receiver", "offline_marked", "offline_events"):
+    for key in ("receiver", "offline_detector_per_take", "offline_marked", "offline_events"):
         times = summary[key]
         if times:
             print(f"{key} ms | median {times['median_ms']:.1f} | p95 {times['p95_ms']:.1f} "
                   f"| n={times['count']}")
 
 
-def replay(name, threshold=None):
+def replay(name, threshold=None, detector_name=None):
     with session(name) as folder:
         data, marks = load(folder)
         if not data["takes"]:
             raise ValueError("No accepted acoustic takes")
+        capture = capture_info(data)
+        selected = detector_name or capture["name"]
+        if selected == "rms" and threshold is None:
+            threshold = data["threshold"]
+        detector = prepare_detector(selected, threshold)
         decode, identity = turbo()
         if identity != data["model"]:
             raise ValueError("Capture and replay checkpoints differ")
-        if threshold is None:
-            threshold = data["threshold"]
         profile = data.get("buffer_profile", "default")
-        print(f"Detector RMS {threshold:g} | capture RMS threshold {data['threshold']:g} | "
-              f"requested buffer profile {profile}")
-        rows = [evaluate(take, read_pcm(folder, take), marks, decode, threshold)
+        print(f"Capture and receiver timing | {describe(capture)} | buffer profile {profile}")
+        print(f"Offline replay | {selected}")
+        rows = [evaluate(take, read_pcm(folder, take), marks, decode, detector)
                 for take in data["takes"]]
         summary = summarize(rows)
         fingerprint = hashlib.sha256(json.dumps([data, marks], sort_keys=True).encode()).hexdigest()
         report = {
-            "schema_version": 1, "created_utc": datetime.now(timezone.utc).isoformat(),
+            "schema_version": 2, "created_utc": datetime.now(timezone.utc).isoformat(),
             "session": name, "dataset_sha256": fingerprint, "condition": data["condition"],
             "capture_host": data["host"], "replay_host": host_info(), "model": identity,
             "prompt_version": data["prompt_version"], "equivalence_version": EQUIVALENCE_VERSION,
-            "variants": dict(FRENCH_VARIANTS), "threshold": threshold, "marks": marks,
+            "variants": dict(FRENCH_VARIANTS), "threshold": detector.info.get("threshold"),
+            "capture_detector": capture, "replay_detector": detector.info,
+            "receiver_detector": capture["name"], "marks": marks,
             "capture_threshold": data["threshold"], "buffer_profile": profile,
             "decoding": {**DECODE_OPTIONS, "max_compression_ratio": MAX_COMPRESSION_RATIO,
                          "language": "auto", "sample_rate": 16000},
@@ -188,6 +200,7 @@ def replay(name, threshold=None):
         }
         path = folder / f"acoustic-report-{uuid4().hex}.json"
         write_json(path, report)
+        print(f"Dataset SHA-256 {fingerprint}")
         display(summary)
         print(f"Private report at {path}")
         return path
