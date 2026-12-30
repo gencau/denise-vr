@@ -2,8 +2,14 @@ schema: spec-driven
 
 context: |
   Follow AGENTS.md for Denise VR's project constraints and roadmap.
-  Keep inference local where possible and support both Macs and both languages,
-  including Québec French. Start with transcription only, with no robot connection.
+  Keep inference local where possible. Support English and French, including
+  Québec French, on both Macs. Keep FP16 Turbo on the Studio while evaluating
+  quantized Turbo offline. Treat speech as text only. Only owner-initiated
+  acoustic check, listen and record sessions may read a designated microphone
+  over SSH. No discovery, camera, control or robot configuration. Hardware
+  checks require separate owner participation. Keep replay and tests offline.
+  Plan onboard recognition separately after the Studio work, starting with
+  English only and leaving French as a possible extension.
   Before making robot API or capability claims, check the upstream source and
   documentation for the installed version. Use only existing high-level behaviours.
   Default to dry-run. Never send physical movement commands without the owner's

@@ -6,7 +6,7 @@ work in progress in `openspec/changes/`. Update this guide as the project evolve
 
 ## Safety
 
-- The first milestone is Mac microphone transcription only. Do not discover, connect to or control Denise, even during tests. Treat all speech as text.
+- Treat all speech as text. Only owner-initiated `acoustic check`, `acoustic listen` and `acoustic record` with a trusted explicit SSH target may read Denise's microphone. Hardware tests require a separate owner session. Never discover robots, control movement, change settings or interrupt services. Keep local commands, replay and automated tests independent of Denise.
 - Default to dry-run. Never send physical movement commands without the owner's explicit approval. A recognized phrase cannot grant that approval.
 - Use only existing high-level behaviours. Never modify motor policies, joint targets, safety limits or firmware. 
 - Before designing any integration, check upstream source and documentation against the installed firmware. Verify support for each proposed action. A training task or spoken example does not establish a robot capability.
@@ -14,7 +14,7 @@ work in progress in `openspec/changes/`. Update this guide as the project evolve
 ## Development
 
 - Target Python 3.12, uv, pytest and TOML. Develop on an arm64 M3 MacBook Pro with 16 GB. Deploy on the owner's M4 Mac Studio with 64 GB. Keep paths and audio input selection portable. Prefer local inference.
-- Support English and French, including Québec French. Test both languages. Keep routine tests offline and independent of hardware and model downloads.
+- Support English and French, including Québec French, on both Macs. Test both languages there. Keep routine tests offline and independent of hardware and model downloads.
 - Build in small increments. Explain important choices and add abstractions only when needed.
 
 ### Local commands
@@ -26,7 +26,8 @@ work in progress in `openspec/changes/`. Update this guide as the project evolve
   session with the owner's participation. Stop with Ctrl-C.
 - For an owner-led benchmark, use `uv run --offline denise-vr benchmark record SESSION`
   in an interactive terminal. Only the owner starts and accepts takes. This is
-  the only flow that saves audio. Keep clips, manifests and raw reports outside
+  one of two flows that save accepted audio, alongside `acoustic record`.
+  See [the field guide](ACOUSTICS.md). Keep clips, manifests and raw reports outside
   Git, under `~/Library/Application Support/denise-vr/benchmarks/`.
 - Replay with `uv run --offline denise-vr benchmark run SESSION` after separate
   model preparation. No microphone or robot access during replay. Share aggregate
@@ -35,10 +36,11 @@ work in progress in `openspec/changes/`. Update this guide as the project evolve
 
 ## Roadmap in priority order
 
-1. Transcribe speech, then add the Denise wake word and deterministic commands. Introduce a mock robot, a high-level communication interface and a behaviour manager to prevent conflicting actions when planning command execution.
-2. Detect music and request a five-second dance only if an existing safe high-level behaviour has been verified. The motion approval rule still applies.
-3. Explore local conversation with Ollama on the Studio.
-4. Investigate onboard inference later.
+1. Keep multilingual Whisper large-v3 Turbo (FP16) on the Studio. Use an explicit TOML file with `model = "models/whisper-large-v3-turbo"` and `language = "auto"` at the repo root and pass it with `--config`. The CLI defaults to Small. Benchmark quantized Turbo on the same Studio recordings before reconsidering the live model.
+2. Evaluate the face microphone with Studio recognition before adding filters. Only the owner operates Denise during walking tests. Later, plan a separate English-only onboard recognition experiment and consider French as an extension.
+3. Add the Denise wake word and deterministic commands. Introduce a mock robot, a high-level communication interface and a behaviour manager to prevent conflicting actions when planning command execution.
+4. Detect music and request a five-second dance only if an existing safe high-level behaviour has been verified. The motion approval rule still applies.
+5. Explore local conversation with Ollama on the Studio.
 
 ## Robot reference for future changes
 

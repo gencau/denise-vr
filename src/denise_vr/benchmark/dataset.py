@@ -19,10 +19,10 @@ from .prompts import PROMPTS, VERSION, Clip, Manifest, Prompt
 ROOT = Path.home() / "Library/Application Support/denise-vr/benchmarks"
 
 
-def session_dir(name: str, *, create: bool = False) -> Path:
+def session_dir(name: str, *, create: bool = False, acoustic: bool = False) -> Path:
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", name):
         raise ValueError("Use a simple session name such as owner-01")
-    folder = ROOT / name
+    folder = (ROOT / ".acoustic" if acoustic else ROOT) / name
     if folder.resolve() != folder or any(
         (parent / ".git").exists() for parent in (folder, *folder.parents)
     ):
@@ -30,6 +30,8 @@ def session_dir(name: str, *, create: bool = False) -> Path:
     if create:
         folder.mkdir(parents=True, mode=0o700, exist_ok=True)
     if not folder.is_dir():
+        if acoustic:
+            raise ValueError(f"No acoustic recordings for {name}.")
         raise ValueError(f"No recordings for {name}. Run 'benchmark record {name}' first.")
     if folder.stat().st_uid != os.getuid() or folder.stat().st_mode & 0o077:
         raise ValueError(f"Expected an owner-only session directory (mode 700): {folder}")

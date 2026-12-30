@@ -21,9 +21,10 @@ MODELS = {
 }
 
 
-def check_models():
+def check_models(names=None):
     identities = {}
-    for name, (folder, filename, expected) in MODELS.items():
+    for name in MODELS if names is None else names:
+        folder, filename, expected = MODELS[name]
         path = Path("models", folder)
         config = path / "config.json"
         weights = path / filename

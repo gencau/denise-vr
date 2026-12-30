@@ -1,7 +1,8 @@
 # denise-vr
 
 Transcribe microphone speech in French and English on an Apple silicon Mac.
-The app prints text only. It has no wake word, robot connection or action handler.
+The app prints text only. Local transcription and model benchmarks use no robot.
+See the [acoustic field guide](ACOUSTICS.md) for optional audio-only capture from Denise.
 
 ## Setup
 

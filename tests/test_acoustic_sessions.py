@@ -1,0 +1,140 @@
+import json
+from unittest.mock import Mock
+
+import numpy as np
+import pytest
+
+from denise_vr.acoustic import live, recorder, storage
+from denise_vr.benchmark import dataset
+from denise_vr.cli import main
+
+ARGS = ["acoustic", "record", "pilot", "--target", "duck", "--speaker", "one",
+        "--motion", "stationary", "--background", "quiet", "--distance", "1"]
+MODEL = {"weights_sha256": live.MODELS[live.TURBO][2], "config_sha256": live.CONFIG_SHA256}
+
+
+def answers(monkeypatch, *responses):
+    prompts = iter(responses)
+    monkeypatch.setattr("builtins.input", lambda _: next(prompts))
+
+
+def take(target, decode, seconds):
+    raw = np.zeros(seconds * 48000, dtype=np.int16)
+    events = []
+    if seconds == storage.SPEECH_SECONDS:
+        raw[48000:96000] = 8000
+        events = [{"start": 38400, "end": 124800, "time": 3.2}]
+    return raw, [i/50 for i in range(seconds*50)], events
+
+
+@pytest.fixture
+def folder(tmp_path, monkeypatch):
+    root = tmp_path.resolve() / "sets"
+    monkeypatch.setattr(dataset, "ROOT", root)
+    monkeypatch.setattr(recorder, "turbo", lambda: (None, MODEL))
+    monkeypatch.setattr(recorder, "host_info", lambda: {"chip": "Test"})
+    monkeypatch.setattr(recorder, "receive", Mock(side_effect=take))
+    return root / ".acoustic" / "pilot"
+
+
+def test_only_accepted(folder, monkeypatch):
+    answers(monkeypatch, "q")
+    assert main(ARGS) == 0
+    recorder.receive.assert_not_called()
+    answers(monkeypatch, "n", "", "", "q")
+    assert main(ARGS) == 0
+    assert not list(folder.glob("*.wav"))
+    answers(monkeypatch, "n", "a", "", "a", "q")
+    assert main(ARGS) == 0
+    data, bounds = storage.load(folder)
+    assert not bounds
+    noise, speech = data["takes"]
+    assert not storage.read_pcm(folder, noise).any()
+    assert np.array_equal(storage.read_pcm(folder, speech), take(None, None, 8)[0])
+    assert speech["emissions"][0]["time"] == 3.2
+    assert folder.stat().st_mode & 0o077 == 0
+    assert all(not f.stat().st_mode & 0o077 for f in folder.glob("*.wav"))
+    assert "duck" not in (folder / "acoustic.json").read_text()
+    recorder.receive.side_effect = RuntimeError("broken stream")
+    answers(monkeypatch, "")
+    assert main(ARGS) == 1
+    assert storage.load(folder)[0] == data
+
+
+def test_private_resume(folder, monkeypatch):
+    answers(monkeypatch, "", "a", "q")
+    assert main(ARGS) == 0
+    assert main(ARGS[:-1] + ["2"]) == 1
+    answers(monkeypatch, "", "a", "q")
+    assert main(ARGS) == 0
+    data, _ = storage.load(folder)
+    assert [t["id"] for t in data["takes"]] == ["fr-01", "en-01"]
+    assert data["condition"]["distance_m"] == 1
+    data["takes"].append(data["takes"][0])
+    dataset.write_json(folder / "acoustic.json", data)
+    with pytest.raises(ValueError, match="duplicate"):
+        storage.load(folder)
+
+
+def test_invalid_paths(folder, monkeypatch):
+    assert main([*ARGS[:2], "../a", *ARGS[3:]]) == 1
+    folder.parent.mkdir(parents=True)
+    folder.symlink_to(folder.parent)
+    assert main(ARGS) == 1
+    recorder.receive.assert_not_called()
+
+
+def test_annotations(folder, monkeypatch):
+    answers(monkeypatch, *(["", "a"] * 22), "q")
+    assert main(ARGS) == 0
+    takes = storage.load(folder)[0]["takes"]
+    assert len(takes) == 22
+    originals = [storage.read_pcm(folder, t) for t in takes]
+    answers(monkeypatch, "nan 2", "3 1", "-1 3", "1 9", *(["1 2"] * 22))
+    assert main(["acoustic", "mark", "pilot"]) == 0
+    assert storage.load(folder)[1] == {p: [48000, 96000] for p in storage.BY_ID}
+    answers(monkeypatch, "1.1 2.5")
+    assert main(["acoustic", "mark", "pilot", "--prompt", "en-01"]) == 0
+    assert storage.load(folder)[1]["en-01"] == [52800, 120000]
+    for before, item in zip(originals, takes):
+        assert np.array_equal(before, storage.read_pcm(folder, item))
+    dataset.write_json(folder / "marks.json", {"en-01": [100, 0]})
+    with pytest.raises(ValueError, match="annotation"):
+        storage.load(folder)
+
+
+def test_timed_take(monkeypatch):
+    pcm, times, _ = take(None, None, 8)
+    monkeypatch.setattr(live, "frames", lambda *a, **kw: zip(times, pcm.reshape(-1, 960)))
+    monkeypatch.setattr(live, "monotonic", lambda: 3.2)
+    raw, arrivals, events = live.receive("duck", lambda samples: "speech", 8)
+    assert np.array_equal(raw, pcm)
+    assert arrivals == times
+    assert events == [{"start": 38400, "end": 124800, "time": 3.2}]
+
+def test_private_report_and_integrity(folder, monkeypatch, capsys):
+    from denise_vr.acoustic import replay
+
+    answers(monkeypatch, "n", "a", "", "a", "q")
+    assert main(ARGS) == 0
+    answers(monkeypatch, "1 2")
+    assert main(["acoustic", "mark", "pilot"]) == 0
+    monkeypatch.setattr(replay, "turbo", lambda: (lambda samples: "private speech", MODEL))
+    monkeypatch.setattr(replay, "host_info", lambda: {"chip": "Replay"})
+    capsys.readouterr()
+    args = ["acoustic", "replay", "pilot"]
+    assert main(args) == 0
+    out = capsys.readouterr()
+    assert "private speech" not in out.out + out.err and "Denise" not in out.out
+    report = next(folder.glob("acoustic-report-*.json"))
+    data = json.loads(report.read_bytes())
+    assert data["model"] == MODEL and len(data["dataset_sha256"]) == 64
+    assert data["capture_host"]["chip"] == "Test" and data["replay_host"]["chip"] == "Replay"
+    assert data["summary"]["receiver"]["median_ms"] == 1220
+    assert data["summary"]["annotated"] == 1
+    assert data["takes"][1]["automatic"]["text"] == "private speech"
+    assert report.stat().st_mode & 0o077 == 0
+    assert main(args) == 0
+    next(folder.glob("*.wav")).write_bytes(b"corrupt")
+    assert main(args) == 1
+    assert len(list(folder.glob("acoustic-report-*.json"))) == 2

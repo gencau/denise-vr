@@ -19,9 +19,13 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("session", help="Completed recording session name")
     repeat = actions.add_parser("repeat", help="Measure offline repeatability across five seeds")
     repeat.add_argument("session", help="Completed recording session name")
+    from .acoustic.commands import add_acoustic
+    add_acoustic(commands)
     args = parser.parse_args(argv)
     try:
-        if args.command == "transcribe":
+        if args.command == "acoustic":
+            args.handler(args)
+        elif args.command == "transcribe":
             from .session import listen
 
             listen(read_settings(args.config))
