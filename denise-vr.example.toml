@@ -1,0 +1,5 @@
+# Copy to denise-vr.toml and pass --config denise-vr.toml.
+language = "auto"  # "auto", "fr" (including Québec French), or "en"
+model = "models/whisper-small-mlx"  # Relative to this file
+threshold = 0.01  # RMS, (0, 1]. Lower for quieter voices.
+# device = "MacBook Pro Microphone"  # Or an integer input index

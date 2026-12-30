@@ -1,0 +1,43 @@
+schema: spec-driven
+
+context: |
+  Follow AGENTS.md for Denise VR's project constraints and roadmap.
+  Keep inference local where possible and support both Macs and both languages,
+  including Québec French. Start with transcription only, with no robot connection.
+  Before making robot API or capability claims, check the upstream source and
+  documentation for the installed version. Use only existing high-level behaviours.
+  Default to dry-run. Never send physical movement commands without the owner's
+  explicit approval. Never modify motor policies, joint targets, safety limits
+  or firmware. Keep Groove uninstalled.
+  Explain important design choices and plan incremental, offline automated tests.
+
+# Project context (optional)
+# Add only constraints that should guide OpenSpec artifacts and workflows.
+# Include constraints an agent cannot infer by reading the code.
+# Keep general project documentation and discoverable codebase facts out.
+# Example:
+#   context: |
+#     Designs and tasks must cover Windows, macOS, and Linux
+#     Write all artifacts in Spanish
+
+# Per-artifact rules (optional)
+# Add custom rules for specific artifacts.
+# Example:
+#   rules:
+#     proposal:
+#       - Keep proposals under 500 words
+#       - Always state what is out of scope
+#     tasks:
+#       - Break tasks into chunks of max 2 hours
+
+# Per-operation guidance (optional)
+# Add advisory guidance for how apply and archive work should be conducted.
+# This is separate from artifact rules above.
+# Example:
+#   operations:
+#     apply:
+#       guidance:
+#         - Keep test summaries concise
+#     archive:
+#       guidance:
+#         - Summarize the archive outcome before finishing
