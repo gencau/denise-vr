@@ -33,7 +33,7 @@ def check_permission():
 
 
 @contextmanager
-def microphone(device):
+def microphone(device, *, recording=False):
     import sounddevice as sd
 
     with ExitStack() as stack:
@@ -47,7 +47,9 @@ def microphone(device):
             ))
         except (sd.PortAudioError, OSError, ValueError) as exc:
             raise RuntimeError(f"Microphone error: {exc}. {INPUT_HELP}") from exc
-        print(f"Listening on {info['name']} ({rate} Hz). Press Ctrl-C to stop.", file=sys.stderr)
+        status = "Recording" if recording else "Listening"
+        stop = "Enter" if recording else "Ctrl-C"
+        print(f"{status} on {info['name']} ({rate} Hz). Press {stop} to stop.", file=sys.stderr)
         yield stream, rate
 
 

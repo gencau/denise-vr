@@ -96,3 +96,124 @@ still mishear short commands, especially in Québec French. Try fixed French
 for a French-only session. The app ignores bursts with under 60 ms of
 above-threshold sound and warns if it skips a highly repetitive result
 after retries. That safeguard can also affect intentional repetition.
+
+## Private speech benchmark
+
+Only the separate benchmark recorder saves speech. Accepted WAVs, the reference
+manifest and comparison reports stay in an owner-only session folder under
+`~/Library/Application Support/denise-vr/benchmarks/`, outside Git. Reports
+contain transcript text. Treat the entire folder as private. The app keeps it
+until you remove it. To delete a session, stop recording or replay, use Finder’s
+**Go → Go to Folder** with the path above and move that session folder to Trash.
+
+### Record or resume
+
+Run `uv run --offline denise-vr benchmark record owner-01` in an interactive
+terminal. Optionally add `--config denise-vr.toml` for the device and threshold.
+Use a quiet room and a consistent distance from the microphone.
+
+For each of the 22 alternating prompts, press Enter to start. Wait for
+**Recording**, read the line as written, then press Enter to stop within ten
+seconds. The microphone closes before review. Press **a** followed by Enter
+to save, Enter to discard and retry, or **q** followed by Enter to quit.
+Ctrl-C cancels the current recording. The same session name resumes at the
+next prompt. Use a new name for a different set of takes.
+
+### Prepare the three local models
+
+From the repository root, use the following revisions for the comparison.
+The small checkpoint from setup can be reused if it matches. The two larger
+models need about 4.7 GB of additional space. Only this preparation step
+requires internet access.
+
+```sh
+uv run hf download mlx-community/whisper-small-mlx config.json weights.npz --revision 45f3915923c7a79a5a5b5a7d909d39aeb0e5630e --local-dir models/whisper-small-mlx
+uv run hf download mlx-community/whisper-large-v3-turbo config.json weights.safetensors --revision a4aaeec0636e6fef84abdcbe3544cb2bf7e9f6fb --local-dir models/whisper-large-v3-turbo
+uv run hf download mlx-community/whisper-large-v3-mlx config.json weights.npz --revision 49e6aa286ad60c14352c404340ded53710378a11 --local-dir models/whisper-large-v3-mlx
+```
+
+### Compare offline
+
+Run `uv run --offline denise-vr benchmark run owner-01` from this directory.
+Replay never opens the microphone. Six fresh processes run one at a time.
+Each model gets the same 16 kHz samples with automatic detection, then with
+the known French or English language for each clip. The script verifies local
+checkpoint and WAV fingerprints before starting.
+
+Timings in milliseconds separate model preparation, a first decode on the
+first clip, and warm decoding of the full set. The median and slowest warm
+times exclude the warm-up, audio capture, silence timeout, file reads and
+resampling. They measure offline recognition. Peak MLX allocation includes
+model loading and decoding, reported in bytes in JSON and MiB on screen.
+Whole-system RAM usage can be higher.
+
+### Read the results
+
+The table separates French and English. **Hits** counts exact command matches
+out of seven per language. **WER** is the total number of inserted, deleted
+or substituted words divided by the number of reference words across all
+eleven clips in that language. Lower is better. A blank result loses every
+reference word. Case and punctuation are ignored, accents are preserved and
+hyphens and apostrophes separate words. For example, “dis-oui” matches
+“dis oui” while “à si” differs from “assis”.
+
+Each complete run creates a new private JSON report with the reference and
+recognized words, settings, host, software versions and fingerprints. Use
+automatic mode to compare mixed-language performance. Fixed mode assumes the
+correct language is known. Check the individual errors before choosing a model,
+especially for opposite commands. A single speaker and one take per prompt
+give a small sample. Recheck close results on a fresh set. The benchmark
+does not change the live default.
+
+### Measure repeatability
+
+```sh
+uv run --offline denise-vr benchmark repeat owner-01
+```
+
+Use a complete recording session. This command replays the same 22 clips
+with seeds 42 through 46 for each of the three models in automatic and
+fixed-language modes. The six configurations rotate their starting order
+between seeds. Each of the 30 workers loads one model and warms up once,
+then resets its seed before scoring. This produces 660 observations of 22
+recordings. The existing `benchmark run` command still does one 132-result
+comparison. Neither replay command opens the microphone.
+
+The summary groups results by model, language mode and spoken language.
+The private `repeat-*.json` file includes execution order, fingerprints,
+settings, per-seed results and per-clip details. Older reports are preserved.
+
+- **Exact** uses normalized command words. **Equiv** additionally accepts
+  three whole French phrases. Version 1 maps “Denise dit oui”, “Denise dit
+  non” and “Denise vient ici” to “Denise dis oui”, “Denise dis non” and
+  “Denise viens ici” respectively. These rules came from owner-01, so its
+  equivalent scores are exploratory. They never change transcripts or WER.
+- Each seed contributes one WER across 11 clips and two command accuracy
+  rates across seven commands per language. The display shows their means
+  and sample standard deviations in percentage points across the five seeds.
+- **Stable** counts clips with identical normalized transcripts in all five
+  trials, including empty results. A consistently wrong output is stable.
+  The report also gives the share of trials producing the most common text.
+- **Retries** counts positive-temperature decoder calls, including attempts
+  that yielded no text. One clip may cause multiple retries. With zero
+  retries, the seeds never exercised sampling. Zero observed variation says
+  little about how the decoder would behave on harder clips.
+- The latency pairs show the median and nearest-rank 95th percentile of warm
+  offline decode times for all 110 observations and for 70 command observations
+  per model and mode. They exclude startup and the pause before live decoding.
+
+For a later check of speech variability, keep the same rules, Mac, models and
+microphone. If you want to collect new takes, change the speaking pace for
+owner-02. For owner-03, return to normal pace and change the microphone
+distance. Start each recording only when ready. Run each replay after all
+22 takes in its session have been accepted.
+
+```sh
+uv run --offline denise-vr benchmark record owner-02
+uv run --offline denise-vr benchmark repeat owner-02
+uv run --offline denise-vr benchmark record owner-03
+uv run --offline denise-vr benchmark repeat owner-03
+```
+
+Compare the three reports side by side. Keep variation between sessions
+separate from seed variation within each session.

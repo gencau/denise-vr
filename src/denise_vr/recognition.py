@@ -5,6 +5,17 @@ import sys
 
 from .config import Settings
 
+DECODE_OPTIONS = {
+    "task": "transcribe",
+    "condition_on_previous_text": False,
+    "initial_prompt": "Denise, bonjour ! Hello, Denise!",
+    # Retry repetition without overriding a high no-speech score.
+    "temperature": (0.0, 0.2, 0.4),
+    "logprob_threshold": None,
+    "verbose": None,
+}
+MAX_COMPRESSION_RATIO = 2.4
+
 PREPARE = (
     "Prepare the multilingual model first with 'uv run hf download "
     "mlx-community/whisper-small-mlx config.json weights.npz "
@@ -40,16 +51,9 @@ def prepare(settings: Settings):
             samples,
             path_or_hf_repo=str(directory),
             language=None if settings.language == "auto" else settings.language,
-            task="transcribe",
-            condition_on_previous_text=False,
-            initial_prompt="Denise, bonjour ! Hello, Denise!",
-            # Retry repetitive output. Do not override a high no-speech score
-            # just because the guessed text has high token probabilities.
-            temperature=(0.0, 0.2, 0.4),
-            logprob_threshold=None,
-            verbose=None,
+            **DECODE_OPTIONS,
         )
-        if any(segment["compression_ratio"] > 2.4 for segment in result["segments"]):
+        if any(segment["compression_ratio"] > MAX_COMPRESSION_RATIO for segment in result["segments"]):
             print("Whisper repeated itself. Skipping unreliable phrase.", file=sys.stderr)
             return ""
         return result["text"].strip()

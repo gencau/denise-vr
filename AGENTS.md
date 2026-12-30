@@ -24,6 +24,14 @@ work in progress in `openspec/changes/`. Update this guide as the project evolve
 - See [README.md](README.md) for one-time model preparation and the live test.
   Run `uv run --offline denise-vr transcribe` only for an intentional listening
   session with the owner's participation. Stop with Ctrl-C.
+- For an owner-led benchmark, use `uv run --offline denise-vr benchmark record SESSION`
+  in an interactive terminal. Only the owner starts and accepts takes. This is
+  the only flow that saves audio. Keep clips, manifests and raw reports outside
+  Git, under `~/Library/Application Support/denise-vr/benchmarks/`.
+- Replay with `uv run --offline denise-vr benchmark run SESSION` after separate
+  model preparation. No microphone or robot access during replay. Share aggregate
+  results only and leave the live model unchanged. Preserve published prompt IDs,
+  wording and version when reusing an existing session.
 
 ## Roadmap in priority order
 
