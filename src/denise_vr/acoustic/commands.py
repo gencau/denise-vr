@@ -1,12 +1,25 @@
 """Only explicit remote subcommands can request a microphone."""
 
+import argparse
+import math
 import sys
+
+from . import BUFFER_PROFILES, THRESHOLD
+
+
+def rms_threshold(value):
+    threshold = float(value)
+    if not 0 < threshold <= 1:
+        raise argparse.ArgumentTypeError("Use a linear RMS threshold greater than 0 and at most 1")
+    return threshold
 
 
 def add_acoustic(commands):
     group = commands.add_parser("acoustic", help="Evaluate Denise's microphone on the Studio")
     actions = group.add_subparsers(dest="action", required=True)
     check = actions.add_parser("check", help="Measure five seconds of audio without saving")
+    check.add_argument("--timing", action="store_true",
+                       help="Print arrival offsets and batch sizes for completed 20 ms blocks")
     check.set_defaults(handler=diagnose)
     listen = actions.add_parser("listen", help="Print live bilingual Turbo transcripts")
     listen.set_defaults(handler=listen_live)
@@ -16,6 +29,10 @@ def add_acoustic(commands):
         remote.add_argument("--target", required=True, help="Trusted SSH host alias or user@host")
         remote.add_argument("--shared", action="store_true",
                             help="Require the authenticated OpenSSH session from ACOUSTICS.md")
+        remote.add_argument("--threshold", type=rms_threshold, default=THRESHOLD,
+                            help="Denise microphone RMS threshold (default %(default)s)")
+        remote.add_argument("--buffer-profile", choices=BUFFER_PROFILES, default="default",
+                            help="ALSA defaults or short (20 ms period, 80 ms buffer)")
     record.add_argument("--speaker", required=True, help="Pseudonym")
     record.add_argument("--motion", required=True, choices=("stationary", "walking"),
                         help="Label only. The owner controls movement separately.")
@@ -28,12 +45,14 @@ def add_acoustic(commands):
     mark.set_defaults(handler=mark_takes)
     replay = actions.add_parser("replay", help="Compare marked and detected speech offline")
     replay.add_argument("session")
+    replay.add_argument("--threshold", type=rms_threshold,
+                        help="Offline RMS override (default uses the recording threshold)")
     replay.set_defaults(handler=replay_takes)
 
 
 def replay_takes(args):
     from .replay import replay
-    replay(args.session)
+    replay(args.session, args.threshold)
 
 
 def record_takes(args):
@@ -52,19 +71,31 @@ def listen_live(args):
 
     destination(args.target)
     decode, _ = turbo()
-    receive(args.target, decode, shared=args.shared)
+    receive(args.target, decode, shared=args.shared, threshold=args.threshold,
+            buffer_profile=args.buffer_profile)
 
 
 def diagnose(args):
     from .stream import frames
-    from .signal import levels
+    from .signal import check_detector, levels, print_arrivals
     import numpy as np
 
-    times, blocks = zip(*frames(args.target, 5, shared=args.shared))
+    times, blocks = zip(*frames(args.target, 5, shared=args.shared, buffer_profile=args.buffer_profile))
     info = levels(np.concatenate(blocks), times)
+    print(f"Requested buffer profile {args.buffer_profile} | "
+          f"max block arrival gap {info['max_gap_ms']:.1f} ms")
+    if info["gaps"]:
+        print("Gaps over 100 ms | median {median_long_gap_ms:.1f} ms".format(**info))
+    if args.timing:
+        print_arrivals(times)
     if info["silent"]:
         raise RuntimeError("Digital silence for 5 s at 48 kHz mono PCM16. Check microphone routing.")
     print("48 kHz mono PCM16 | {seconds:.2f} s | RMS {rms_dbfs} dBFS | peak {peak_dbfs} dBFS | "
           "full-scale samples {clipped} | arrival gaps over 100 ms {gaps}".format(**info))
+    detector = check_detector(blocks, args.threshold)
+    print(f"Threshold {args.threshold:g} ({20 * math.log10(args.threshold):.2f} dBFS) | "
+          f"active 20 ms blocks {detector['active']}/{len(blocks)} | "
+          f"max block RMS {detector['max_dbfs']} dBFS | "
+          f"completed phrases {detector['phrases']} | open at end {detector['unfinished']}")
     if info["clipped"] or info["gaps"]:
         print("Check clipping or uneven audio delivery before recording.", file=sys.stderr)

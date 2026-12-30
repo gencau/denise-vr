@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from ..audio import Segmenter
 from .stream import RATE
 
 
@@ -11,14 +12,34 @@ def db(value):
 
 def levels(pcm, times):
     signal = pcm.astype(np.float64) / 32768
+    gaps = np.diff(times) * 1000
+    long_gaps = gaps[gaps > 100]
     return {
         "seconds": len(pcm) / RATE,
         "silent": not bool(pcm.any()),
         "rms_dbfs": db(np.mean(signal ** 2)),
         "peak_dbfs": db(np.max(signal ** 2)),
         "clipped": int(np.count_nonzero((pcm == 32767) | (pcm == -32768))),
-        "gaps": int(np.sum(np.diff(times) > 0.1)),
+        "gaps": len(long_gaps),
+        "max_gap_ms": float(gaps.max(initial=0)),
+        "median_long_gap_ms": float(np.median(long_gaps)) if long_gaps.size else None,
     }
+
+
+def print_arrivals(times):
+    arrivals, sizes = np.unique(times, return_counts=True)
+    print("Block arrivals relative to first block (ms / blocks)")
+    print(" ".join(f"{(t - times[0]) * 1000:.1f}/{size}" for t, size in zip(arrivals, sizes)))
+
+
+def check_detector(blocks, threshold):
+    detector = Segmenter(threshold)
+    samples = np.asarray(blocks, dtype=np.float32) / 32768
+    rms = np.sqrt(np.mean(samples * samples, axis=1))
+    phrases = sum(detector.push(block) is not None for block in samples)
+    return {"active": int(np.count_nonzero(rms >= threshold)), "max_dbfs": db(float(rms.max())**2),
+            "phrases": phrases, "unfinished": bool(detector.blocks)}
+
 
 def power(pcm):
     return float(np.mean((pcm.astype(np.float64) / 32768) ** 2))

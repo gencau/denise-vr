@@ -49,6 +49,44 @@ Digital silence means bytes arrived but every sample was zero. An empty stream
 indicates a capture or transport problem. A delivery gap may reflect buffering.
 The raw stream has no source clock or sequence numbers.
 
+### Calibrate the face microphone
+
+The Studio applies a linear RMS threshold to each 20 ms block. The initial
+Denise setting is `0.0005` (−66.02 dBFS). The Mac microphone still defaults
+to `0.01` (−40 dBFS). No gain or noise suppression is applied. The first
+stationary measurements were −72.94 dBFS quiet and −59.87 dBFS with speech.
+Whole-take RMS and sample peak alone cannot predict which blocks will pass.
+Check the maximum block RMS, active block count and completed phrases.
+
+Run each check once in quiet and once with the same short phrase at 1 m.
+Leave at least 600 ms of silence after speaking. Repeat under similar conditions.
+
+```sh
+uv run --offline denise-vr acoustic check --target denise --shared --timing
+uv run --offline denise-vr acoustic check --target denise --shared --timing --buffer-profile short
+```
+
+The first command preserves the original capture parameters. The second
+requests a 20 ms period and an 80 ms buffer for this `arecord` process only.
+The device may negotiate other timings or reject the request. An overrun
+invalidates the take. Omit the flag to return to the original profile.
+No system settings, firmware or files on Denise change.
+
+`--timing` prints arrival offsets relative to the first completed block and
+the number of blocks delivered together. For example, `250.0/12` means 12
+blocks became available in a read 250 ms after the first. Compare the largest
+gap, number of gaps over 100 ms and median duration of those long gaps.
+Repeated gaps can reflect buffering anywhere along the path. These measures
+do not establish loss or end-to-end latency. Keep the short profile only if
+delivery improves consistently without overruns or truncated takes.
+
+Look for zero completed phrases in quiet and one per spoken prompt. A phrase
+still open at the end may need more trailing silence. Adjust `--threshold`
+between 0 (exclusive) and 1 if necessary. Recheck walking noise separately.
+Use the same threshold and buffer profile for `check`, `listen` and `record`.
+Flags apply to one invocation. The defaults are `--threshold 0.0005` and
+`--buffer-profile default`.
+
 ## Listen on the Studio
 
 Prepare only the pinned [Turbo weights from the README](README.md#prepare-the-three-local-models)
@@ -74,7 +112,7 @@ Large backlogs drop incoming live phrases and invalidate recording takes.
 ## Record a condition
 
 Use a new session name for each combination of speaker, motion, background and
-distance. Pseudonyms and short background labels avoid personal details.
+distance, threshold and buffer profile. Pseudonyms and short background labels avoid personal details.
 Get consent from everyone audible, including background speakers. Keep the
 room, surface, orientation, speaker and gain as consistent as possible.
 Measure from Denise's face. Omit distance if unknown and note deviations in
@@ -123,6 +161,7 @@ without editing the WAV. Leave ambiguous intervals unmarked.
 
 ```sh
 uv run --offline denise-vr acoustic replay still-1m
+uv run --offline denise-vr acoustic replay still-1m --threshold 0.01
 ```
 
 Run from the repository with the same pinned FP16 Turbo files. No microphone,
@@ -130,9 +169,16 @@ robot or network is needed. Each run verifies the recordings and writes a new
 private JSON report alongside the session. It prints aggregates. The report
 itself includes transcripts, so keep it private.
 
+Replay uses the saved threshold unless explicitly overridden. The second
+command compares the older gate against the same unmodified WAVs. The report
+distinguishes the replay threshold from the capture threshold. Receiver
+timings always describe the original live run. Earlier recordings without
+a buffer profile used the default. To resume one, supply its original
+`--threshold 0.01` to the recorder.
+
 Use **marked** results to judge Whisper given the speech interval. Compare
 **automatic** results on the same annotated prompts to see what the baseline
-detector loses. It uses a 0.01 RMS threshold, 200 ms of pre-roll, a 600 ms
+detector loses. It uses the selected RMS threshold, 200 ms of pre-roll, a 600 ms
 pause and a 10 s cap. A detection that overlaps the annotation contributes its
 text once. Several overlapping fragments are joined in time order. A missing
 phrase counts as an empty result. A phrase still open at take end is counted

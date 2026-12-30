@@ -16,7 +16,7 @@ def trial(raw, decode, bounds=(RATE, RATE * 2), key="fr-03"):
 
 def test_miss_and_homophone():
     raw = np.zeros(4 * RATE, dtype=np.int16)
-    raw[RATE:2*RATE] = 20
+    raw[RATE:2*RATE] = 10
     decode = Mock(return_value="Denise dit oui")
     row = trial(raw, decode)
     assert row["missed"] and row["marked"]["equivalent_match"]

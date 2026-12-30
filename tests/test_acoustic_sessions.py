@@ -18,7 +18,7 @@ def answers(monkeypatch, *responses):
     monkeypatch.setattr("builtins.input", lambda _: next(prompts))
 
 
-def take(target, decode, seconds, *, shared=False):
+def take(target, decode, seconds, *, shared=False, threshold=0.0005, buffer_profile="default"):
     raw = np.zeros(seconds * 48000, dtype=np.int16)
     events = []
     if seconds == storage.SPEECH_SECONDS:
@@ -77,8 +77,9 @@ def test_private_resume(folder, monkeypatch):
 
 
 def test_shared_recording_retains_accepted_take_after_disconnect(folder, monkeypatch):
-    def interrupted(target, decode, seconds, *, shared):
+    def interrupted(target, decode, seconds, *, shared, threshold, buffer_profile):
         assert shared and target == "duck"
+        assert (threshold, buffer_profile) == (0.0005, "default")
         if seconds == storage.NOISE_SECONDS:
             return take(target, decode, seconds)
         raise RuntimeError("Shared SSH session lost")
@@ -153,3 +154,57 @@ def test_private_report_and_integrity(folder, monkeypatch, capsys):
     next(folder.glob("*.wav")).write_bytes(b"corrupt")
     assert main(args) == 1
     assert len(list(folder.glob("acoustic-report-*.json"))) == 2
+
+def test_record_settings_and_old_session_replay(folder, monkeypatch):
+    from denise_vr.acoustic import replay
+
+    answers(monkeypatch, "", "a", "q")
+    assert main([*ARGS, "--threshold", "0.0008", "--buffer-profile", "short"]) == 0
+    data, _ = storage.load(folder)
+    assert data["threshold"] == 0.0008 and data["buffer_profile"] == "short"
+    assert recorder.receive.call_args.kwargs == dict(shared=False, threshold=0.0008,
+                                                     buffer_profile="short")
+    assert main([*ARGS, "--threshold", "0.0008"]) == 1
+    assert main([*ARGS, "--buffer-profile", "short"]) == 1
+
+    # Reproduce the previous manifest format, with no buffer field and a quiet take.
+    data.pop("buffer_profile")
+    data["threshold"] = 0.01
+    data["takes"] = []
+    pcm, times, _ = take(None, None, storage.SPEECH_SECONDS)
+    pcm[pcm != 0] = 33
+    storage.accept(folder, data, "fr-01", pcm, times, [])
+    dataset.write_json(folder / "marks.json", {"fr-01": [48000, 96000]})
+    original = (folder / "acoustic.json").read_bytes()
+    monkeypatch.setattr(replay, "turbo", lambda: (lambda samples: "Denise assis", MODEL))
+    monkeypatch.setattr(replay, "host_info", lambda: {"chip": "Test"})
+    baseline = json.loads(replay.replay("pilot").read_bytes())
+    assert baseline["threshold"] == 0.01 and baseline["buffer_profile"] == "default"
+    assert baseline["takes"][0]["missed"]
+    assert main(["acoustic", "replay", "pilot", "--threshold", "0.0005"]) == 0
+    comparison = next(r for p in folder.glob("acoustic-report-*.json")
+                      if (r := json.loads(p.read_bytes()))["threshold"] == 0.0005)
+    assert comparison["capture_threshold"] == 0.01 and not comparison["takes"][0]["missed"]
+    assert comparison["dataset_sha256"] == baseline["dataset_sha256"]
+    assert (folder / "acoustic.json").read_bytes() == original
+    assert np.array_equal(storage.read_pcm(folder, data["takes"][0]), pcm)
+
+
+def test_live_quiet_signal_preserved(monkeypatch):
+    pcm, times, _ = take(None, None, storage.SPEECH_SECONDS)
+    pcm[pcm != 0] = 33
+
+    def frames(target, seconds, *, stop, shared, buffer_profile):
+        assert shared and buffer_profile == "short"
+        yield from zip(times, pcm.reshape(-1, 960))
+
+    monkeypatch.setattr(live, "frames", frames)
+    monkeypatch.setattr(live, "monotonic", lambda: 3.2)
+    decode = Mock(return_value="speech")
+    for threshold, count in [(0.01, 0), (0.0005, 1)]:
+        raw, _, events = live.receive("duck", decode, 8, shared=True, threshold=threshold,
+                                      buffer_profile="short")
+        assert len(events) == count
+        assert np.array_equal(raw, pcm)
+    decode.assert_called_once()
+    assert np.max(np.abs(decode.call_args.args[0])) < 0.002

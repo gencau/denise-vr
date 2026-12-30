@@ -12,11 +12,11 @@ from ..audio import Segmenter, at_16khz
 from ..benchmark.models import MODELS, check_models
 from ..config import Settings
 from ..recognition import prepare
+from . import THRESHOLD
 from .stream import BLOCK, RATE, frames
 
 TURBO = "large-v3-turbo"
 CONFIG_SHA256 = "b34fc29e4e11e0a25e812775dd67f4dd16fc2c8eb43d28ae25ff7d660ecb6379"
-THRESHOLD = Settings.threshold
 
 
 def turbo():
@@ -35,7 +35,8 @@ def push(detector, block, end):
         return end - len(phrase), end, phrase
 
 
-def receive(target, decode, seconds=None, *, shared=False):
+def receive(target, decode, seconds=None, *, shared=False, threshold=THRESHOLD,
+            buffer_profile="default"):
     """A bounded take retains raw audio in memory. Live listening keeps only pending speech."""
     recording = seconds is not None
     blocks, arrivals, emissions = [], [], []
@@ -44,9 +45,9 @@ def receive(target, decode, seconds=None, *, shared=False):
     errors = []
 
     def read():
-        detector = Segmenter(THRESHOLD)
+        detector = Segmenter(threshold)
         try:
-            source = frames(target, seconds, stop=stop, shared=shared)
+            source = frames(target, seconds, stop=stop, shared=shared, buffer_profile=buffer_profile)
             for index, (arrival, pcm) in enumerate(source, 1):
                 if recording:
                     blocks.append(pcm)

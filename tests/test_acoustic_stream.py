@@ -121,7 +121,7 @@ def test_levels_and_check(monkeypatch, tmp_path, capsys):
     assert levels(np.array([-32768, 32767], dtype=np.int16), [0])["clipped"] == 2
     monkeypatch.chdir(tmp_path)
     block = np.zeros(960, dtype=np.int16)
-    monkeypatch.setattr(stream, "frames", lambda target, seconds, *, shared:
+    monkeypatch.setattr(stream, "frames", lambda target, seconds, *, shared, buffer_profile:
                         ((i/50, block) for i in range(seconds * 50)))
     args = ["acoustic", "check", "--target", "duck"]
     assert main(args) == 1
@@ -150,3 +150,46 @@ def test_explicit_destination_and_offline_commands():
         with pytest.raises(SystemExit) as exc:
             main(["acoustic", *args])
         assert exc.value.code == 2
+
+@pytest.mark.parametrize("args", [
+    ["--threshold", "0"], ["--threshold", "-0.5"], ["--threshold", "nan"],
+    ["--threshold", "inf"], ["--threshold", "1.01"], ["--buffer-profile", "short;exit"],
+])
+def test_bad_acoustic_options_never_start_ssh(args):
+    from denise_vr.cli import main
+
+    with pytest.raises(SystemExit):
+        main(["acoustic", "check", "--target", "duck", *args])
+
+
+def test_short_profile_is_fixed_per_capture(fake):
+    _, popen = fake(errors=b"unsupported buffer", status=1)
+    with pytest.raises(RuntimeError, match="unsupported buffer"):
+        list(stream.frames("duck", 5, shared=True, buffer_profile="short"))
+    popen.assert_called_once()
+    assert popen.call_args.args[0][-1] == (
+        stream.COMMAND + " --period-time=20000 --buffer-time=80000 -d 5"
+    )
+
+
+def test_quiet_gate_and_delivery_timing(monkeypatch, capsys):
+    from denise_vr.cli import main
+    from denise_vr.config import Settings
+
+    def batched(target, seconds, *, shared, buffer_profile):
+        assert shared and buffer_profile == "short"
+        for i in range(250):
+            # 13-block batches separated by 260 ms. Peak RMS is below the Mac gate.
+            yield 5 + (i // 13) * 0.26, np.full(960, 33 if 50 <= i < 100 else 7, np.int16)
+
+    monkeypatch.setattr(stream, "frames", batched)
+    args = ["acoustic", "check", "--target", "duck", "--shared", "--buffer-profile", "short"]
+    assert main([*args, "--timing"]) == 0
+    out = capsys.readouterr().out
+    assert "active 20 ms blocks 50/250" in out
+    assert "completed phrases 1 | open at end False" in out
+    assert "median 260.0 ms" in out and "0.0/13 260.0/13" in out
+    assert "Threshold 0.0005 (-66.02 dBFS)" in out
+    assert Settings.threshold == 0.01
+    assert main([*args, "--threshold", "0.01"]) == 0
+    assert "active 20 ms blocks 0/250" in capsys.readouterr().out

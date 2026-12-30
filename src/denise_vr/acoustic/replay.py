@@ -12,7 +12,8 @@ from ..benchmark.dataset import write_json
 from ..benchmark.repeatability import EQUIVALENCE_VERSION, FRENCH_VARIANTS, latency, score_trial
 from ..benchmark.report import host_info
 from ..recognition import DECODE_OPTIONS, MAX_COMPRESSION_RATIO
-from .live import THRESHOLD, push, turbo
+from . import THRESHOLD
+from .live import push, turbo
 from .signal import levels, noise_rates, power, snr, spectrum
 from .storage import BY_ID, load, read_pcm, session
 from .stream import BLOCK, RATE
@@ -25,8 +26,8 @@ def transcribe(decode, signal):
     return {"text": text, "decode_ms": (perf_counter() - start) * 1000}
 
 
-def detect(pcm, decode):
-    detector = Segmenter(THRESHOLD)
+def detect(pcm, decode, threshold):
+    detector = Segmenter(threshold)
     events = []
     for i, block in enumerate(pcm.reshape(-1, BLOCK), 1):
         elapsed = detector.elapsed
@@ -48,8 +49,8 @@ def receiver_delay(take, start, end):
     return round(delay * 1000, 2), None
 
 
-def evaluate(take, pcm, bounds, decode):
-    events, unfinished = detect(pcm, decode)
+def evaluate(take, pcm, bounds, decode, threshold=THRESHOLD):
+    events, unfinished = detect(pcm, decode, threshold)
     key = take["id"]
     row = {"id": key, "levels": levels(pcm, take["arrivals"]), "events": events,
            "unfinished": unfinished}
@@ -157,7 +158,7 @@ def display(summary):
                   f"| n={times['count']}")
 
 
-def replay(name):
+def replay(name, threshold=None):
     with session(name) as folder:
         data, marks = load(folder)
         if not data["takes"]:
@@ -165,7 +166,13 @@ def replay(name):
         decode, identity = turbo()
         if identity != data["model"]:
             raise ValueError("Capture and replay checkpoints differ")
-        rows = [evaluate(take, read_pcm(folder, take), marks, decode) for take in data["takes"]]
+        if threshold is None:
+            threshold = data["threshold"]
+        profile = data.get("buffer_profile", "default")
+        print(f"Detector RMS {threshold:g} | capture RMS threshold {data['threshold']:g} | "
+              f"requested buffer profile {profile}")
+        rows = [evaluate(take, read_pcm(folder, take), marks, decode, threshold)
+                for take in data["takes"]]
         summary = summarize(rows)
         fingerprint = hashlib.sha256(json.dumps([data, marks], sort_keys=True).encode()).hexdigest()
         report = {
@@ -173,7 +180,8 @@ def replay(name):
             "session": name, "dataset_sha256": fingerprint, "condition": data["condition"],
             "capture_host": data["host"], "replay_host": host_info(), "model": identity,
             "prompt_version": data["prompt_version"], "equivalence_version": EQUIVALENCE_VERSION,
-            "variants": dict(FRENCH_VARIANTS), "threshold": THRESHOLD, "marks": marks,
+            "variants": dict(FRENCH_VARIANTS), "threshold": threshold, "marks": marks,
+            "capture_threshold": data["threshold"], "buffer_profile": profile,
             "decoding": {**DECODE_OPTIONS, "max_compression_ratio": MAX_COMPRESSION_RATIO,
                          "language": "auto", "sample_rate": 16000},
             "summary": summary, "takes": rows,

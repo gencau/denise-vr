@@ -10,6 +10,8 @@ from time import monotonic
 
 import numpy as np
 
+from . import BUFFER_PROFILES
+
 RATE = 48000
 BLOCK = RATE // 50
 COMMAND = "arecord -q -D default -f S16_LE -r 48000 -c 1 -t raw"
@@ -24,9 +26,9 @@ def destination(value):
 
 
 @contextmanager
-def connect(target, seconds, *, shared=False):
+def connect(target, seconds, *, shared=False, buffer_profile="default"):
     destination(target)
-    command = COMMAND
+    command = COMMAND + BUFFER_PROFILES[buffer_profile]
     if seconds is not None:
         if type(seconds) is not int or not 1 <= seconds <= 60:
             raise ValueError("Expected a duration of 1 to 60 seconds")
@@ -62,9 +64,10 @@ def connect(target, seconds, *, shared=False):
             print("SSH capture closed.", file=sys.stderr)
 
 
-def frames(target, seconds=None, *, stop=None, shared=False):
+def frames(target, seconds=None, *, stop=None, shared=False, buffer_profile="default"):
     """Yield (arrival time, PCM16 block). Only an exact bounded capture may end normally."""
-    with connect(target, seconds, shared=shared) as proc, selectors.DefaultSelector() as sel:
+    capture = connect(target, seconds, shared=shared, buffer_profile=buffer_profile)
+    with capture as proc, selectors.DefaultSelector() as sel:
         sel.register(proc.stdout, selectors.EVENT_READ)
         sel.register(proc.stderr, selectors.EVENT_READ)
         pending = bytearray()

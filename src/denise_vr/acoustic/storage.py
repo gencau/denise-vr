@@ -16,7 +16,8 @@ from scipy.io import wavfile
 from ..benchmark.dataset import session_dir, write_json
 from ..benchmark.models import MODELS
 from ..benchmark.prompts import PROMPTS, VERSION
-from .live import CONFIG_SHA256, THRESHOLD, TURBO
+from . import BUFFER_PROFILES
+from .live import CONFIG_SHA256, TURBO
 from .stream import BLOCK, RATE
 
 NOISE_SECONDS = 15
@@ -93,12 +94,18 @@ def load(folder, initial=None):
         return initial, {}
     data = json.loads(evidence(path))
     if (data["version"] != 1 or data["prompt_version"] != VERSION or data["rate"] != RATE
-            or data["threshold"] != THRESHOLD or data["model"]["config_sha256"] != CONFIG_SHA256
+            or not valid_number(data["threshold"]) or not 0 < data["threshold"] <= 1
+            or data.get("buffer_profile", "default") not in BUFFER_PROFILES
+            or data["model"]["config_sha256"] != CONFIG_SHA256
             or data["model"]["weights_sha256"] != MODELS[TURBO][2]):
         raise ValueError("Incompatible acoustic protocol or model")
     validate_condition(data["condition"])
-    if initial and any(data[k] != initial[k] for k in initial if k != "takes"):
-        raise ValueError("Session conditions or software changed. Use a new session name.")
+    if initial:
+        # Earlier sessions used arecord defaults and omitted this field.
+        data.setdefault("buffer_profile", "default")
+        if any(data[k] != initial[k] for k in initial if k != "takes"):
+            raise ValueError("Conditions, threshold, buffer profile or software changed. "
+                             "Match the original settings or use a new session name.")
     speech = noise = 0
     lengths = {}
     names = set()
