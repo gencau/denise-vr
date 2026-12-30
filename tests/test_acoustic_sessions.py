@@ -18,7 +18,7 @@ def answers(monkeypatch, *responses):
     monkeypatch.setattr("builtins.input", lambda _: next(prompts))
 
 
-def take(target, decode, seconds):
+def take(target, decode, seconds, *, shared=False):
     raw = np.zeros(seconds * 48000, dtype=np.int16)
     events = []
     if seconds == storage.SPEECH_SECONDS:
@@ -74,6 +74,21 @@ def test_private_resume(folder, monkeypatch):
     dataset.write_json(folder / "acoustic.json", data)
     with pytest.raises(ValueError, match="duplicate"):
         storage.load(folder)
+
+
+def test_shared_recording_retains_accepted_take_after_disconnect(folder, monkeypatch):
+    def interrupted(target, decode, seconds, *, shared):
+        assert shared and target == "duck"
+        if seconds == storage.NOISE_SECONDS:
+            return take(target, decode, seconds)
+        raise RuntimeError("Shared SSH session lost")
+
+    monkeypatch.setattr(recorder, "receive", interrupted)
+    answers(monkeypatch, "n", "a", "")
+    assert main([*ARGS, "--shared"]) == 1
+    data, _ = storage.load(folder)
+    assert [t["id"] for t in data["takes"]] == ["noise-1"]
+    assert "duck" not in (folder / "acoustic.json").read_text()
 
 
 def test_invalid_paths(folder, monkeypatch):

@@ -35,7 +35,7 @@ def push(detector, block, end):
         return end - len(phrase), end, phrase
 
 
-def receive(target, decode, seconds=None):
+def receive(target, decode, seconds=None, *, shared=False):
     """A bounded take retains raw audio in memory. Live listening keeps only pending speech."""
     recording = seconds is not None
     blocks, arrivals, emissions = [], [], []
@@ -46,7 +46,8 @@ def receive(target, decode, seconds=None):
     def read():
         detector = Segmenter(THRESHOLD)
         try:
-            for index, (arrival, pcm) in enumerate(frames(target, seconds, stop=stop), 1):
+            source = frames(target, seconds, stop=stop, shared=shared)
+            for index, (arrival, pcm) in enumerate(source, 1):
                 if recording:
                     blocks.append(pcm)
                     arrivals.append(arrival)

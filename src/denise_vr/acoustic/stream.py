@@ -13,6 +13,8 @@ import numpy as np
 RATE = 48000
 BLOCK = RATE // 50
 COMMAND = "arecord -q -D default -f S16_LE -r 48000 -c 1 -t raw"
+# OpenSSH expands %C from the effective connection parameters on this Mac.
+CONTROL_PATH = "~/.ssh/denise-vr-%C"
 
 
 def destination(value):
@@ -22,7 +24,7 @@ def destination(value):
 
 
 @contextmanager
-def connect(target, seconds):
+def connect(target, seconds, *, shared=False):
     destination(target)
     command = COMMAND
     if seconds is not None:
@@ -30,11 +32,16 @@ def connect(target, seconds):
             raise ValueError("Expected a duration of 1 to 60 seconds")
         command += f" -d {seconds}"
     args = [
-        "/usr/bin/ssh", "-T", "-a", "-x", "-S", "none",
+        "/usr/bin/ssh", "-T", "-a", "-x", "-oControlMaster=no",
+        "-S", CONTROL_PATH if shared else "none",
         "-oBatchMode=yes", "-oStrictHostKeyChecking=yes", "-oUpdateHostKeys=no",
         "-oClearAllForwardings=yes", "-oConnectTimeout=8", "-oPermitLocalCommand=no",
-        "--", target, command,
     ]
+    if shared:
+        # OpenSSH normally reconnects if the master expires. Block that fallback
+        # even if the socket disappears between takes or during startup.
+        args.append("-oProxyCommand=/usr/bin/false")
+    args.extend(["--", target, command])
     print(f"Opening audio from {target} over SSH…", file=sys.stderr)
     proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, bufsize=0)
@@ -55,9 +62,9 @@ def connect(target, seconds):
             print("SSH capture closed.", file=sys.stderr)
 
 
-def frames(target, seconds=None, *, stop=None):
+def frames(target, seconds=None, *, stop=None, shared=False):
     """Yield (arrival time, PCM16 block). Only an exact bounded capture may end normally."""
-    with connect(target, seconds) as proc, selectors.DefaultSelector() as sel:
+    with connect(target, seconds, shared=shared) as proc, selectors.DefaultSelector() as sel:
         sel.register(proc.stdout, selectors.EVENT_READ)
         sel.register(proc.stderr, selectors.EVENT_READ)
         pending = bytearray()
@@ -100,6 +107,11 @@ def frames(target, seconds=None, *, stop=None):
         status = proc.wait(timeout=2)
         if status:
             detail = " ".join(errors.decode(errors="replace").split())
+            if shared and status == 255:
+                raise RuntimeError(
+                    f"Shared SSH session unavailable or lost for {target}. "
+                    f"Check or reopen it on this Mac as described in ACOUSTICS.md. {detail}"
+                )
             raise RuntimeError(f"SSH/arecord failed ({status}). {detail or 'Check device access.'}")
         if not count:
             raise RuntimeError("No audio received" + (" (truncated sample)" if pending else ""))

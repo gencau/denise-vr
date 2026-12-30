@@ -42,7 +42,34 @@ def test_fixed_command_and_failure(fake, error):
     args = popen.call_args.args[0]
     assert args[-3:] == ["--", "user@duck", "arecord -q -D default -f S16_LE -r 48000 -c 1 -t raw -d 5"]
     assert {"-oBatchMode=yes", "-oStrictHostKeyChecking=yes", "-oClearAllForwardings=yes"} <= set(args)
+    assert args[args.index("-S") + 1] == "none"
+    assert "-oProxyCommand=/usr/bin/false" not in args
     assert proc.stdout.closed and proc.stderr.closed
+
+
+@pytest.mark.parametrize("action", ["check", "listen"])
+def test_shared_expired_no_fallback(action, fake, monkeypatch, capsys):
+    from denise_vr.acoustic import live
+    from denise_vr.cli import main
+
+    monkeypatch.setattr(live, "turbo", lambda: (None, {}))
+    proc, popen = fake(errors=b"Connection closed", status=255)
+    assert main(["acoustic", action, "--target", "duck", "--shared"]) == 1
+    assert "Shared SSH session unavailable" in capsys.readouterr().err
+    popen.assert_called_once()
+    args = popen.call_args.args[0]
+    assert args[args.index("-S") + 1] == "~/.ssh/denise-vr-%C"
+    assert {"-oControlMaster=no", "-oProxyCommand=/usr/bin/false", "-oBatchMode=yes",
+            "-oStrictHostKeyChecking=yes", "-oClearAllForwardings=yes"} <= set(args)
+    assert args[-3:-1] == ["--", "duck"]
+    assert args[-1] == stream.COMMAND + (" -d 5" if action == "check" else "")
+    assert proc.stdout.closed and proc.stderr.closed
+
+
+def test_shared_busy_device_remains_a_capture_error(fake):
+    fake(errors=b"Device busy", status=1)
+    with pytest.raises(RuntimeError, match="SSH/arecord failed.*Device busy"):
+        list(stream.frames("duck", 5, shared=True))
 
 
 def test_partial_and_multiple_reads(fake, monkeypatch):
@@ -94,7 +121,7 @@ def test_levels_and_check(monkeypatch, tmp_path, capsys):
     assert levels(np.array([-32768, 32767], dtype=np.int16), [0])["clipped"] == 2
     monkeypatch.chdir(tmp_path)
     block = np.zeros(960, dtype=np.int16)
-    monkeypatch.setattr(stream, "frames", lambda target, seconds:
+    monkeypatch.setattr(stream, "frames", lambda target, seconds, *, shared:
                         ((i/50, block) for i in range(seconds * 50)))
     args = ["acoustic", "check", "--target", "duck"]
     assert main(args) == 1
@@ -118,7 +145,8 @@ def test_explicit_destination_and_offline_commands():
     from denise_vr.cli import main
 
     for args in [["check"], ["listen"], ["record", "pilot"], ["replay", "pilot", "--target", "duck"],
-                 ["mark", "pilot", "--target", "duck"]]:
+                 ["mark", "pilot", "--target", "duck"], ["replay", "pilot", "--shared"],
+                 ["mark", "pilot", "--shared"], ["check", "--shared"]]:
         with pytest.raises(SystemExit) as exc:
             main(["acoustic", *args])
         assert exc.value.code == 2

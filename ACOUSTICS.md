@@ -1,21 +1,44 @@
 # Denise microphone field guide
 
-Run these commands on the Studio from the repository root after the README setup.
-Only the owner starts a hardware session. The three remote commands are
-`acoustic check`, `acoustic listen` and `acoustic record`. Each needs an explicit
-trusted SSH target. Local transcription, automated tests and replay never contact Denise.
-The application has no discovery, camera, motion, mixer or service-management path.
-Only you operate Denise using her usual controls. Stop if her behavior changes.
+Run these commands on the Studio from the repository root after the README setup. Only the owner starts a hardware session. The three remote commands are `acoustic check`, `acoustic listen` and `acoustic record`. Each needs an explicit trusted SSH target. Local transcription, automated tests and replay never contact Denise. The application has no discovery, camera, motion, mixer or service-management path. Only you operate Denise using her usual controls. Stop if her behavior changes.
+
+## Open one authenticated connection on the Studio
+
+Replace `denise` throughout with the trusted SSH alias on the **same Mac** that
+will run the acoustic commands. If `.local` fails, point the alias's `HostName`
+at Denise's current Wi-Fi IP and set the correct `User`. Verify the host key
+before use. Stop on any unexpected key change. Use a direct LAN connection
+without forced commands or proxies and keep `~/.ssh` private to your account.
+
+In Terminal, start a dedicated OpenSSH master and check that it is running.
+Enter Denise's login password at the SSH prompt only. The master opens no
+remote shell and starts no recording.
+
+```sh
+ssh -MNf -a -x -S '~/.ssh/denise-vr-%C' -o ControlPersist=10m \
+  -o StrictHostKeyChecking=yes -o ClearAllForwardings=yes denise
+ssh -S '~/.ssh/denise-vr-%C' -O check denise
+```
+
+OpenSSH expands `%C` to identify the connection. The three remote commands
+below use `--shared` to require this master. No password goes through Python.
+If the master is missing or expires, capture stops. Check the session and
+restart it if needed, then resume the same recording session. If you already
+use working noninteractive SSH credentials, skip this setup and omit
+`--shared` to use a separate connection for each capture.
+
+The master allows other processes under your Mac account to use the login.
+It expires after ten idle minutes. **Close it when finished** with the
+following command after stopping any active capture.
+
+```sh
+ssh -S '~/.ssh/denise-vr-%C' -O exit denise
+```
 
 ## Check audio first
 
-Use a trusted SSH alias in place of `denise` throughout. Ask the owner to verify
-the host key and arrange noninteractive SSH authentication on the Studio beforehand.
-The alias must point to Denise on local Wi-Fi with the correct login and no
-forced commands. No automatic host registration or discovery occurs.
-
 ```sh
-uv run --offline denise-vr acoustic check --target denise
+uv run --offline denise-vr acoustic check --target denise --shared
 ```
 
 After **Receiving**, listen for room noise for two seconds and then speak.
@@ -32,13 +55,14 @@ Prepare only the pinned [Turbo weights from the README](README.md#prepare-the-th
 and config in `models/whisper-large-v3-turbo`. Run from the project root.
 
 ```sh
-uv run --offline denise-vr acoustic listen --target denise
+uv run --offline denise-vr acoustic listen --target denise --shared
 ```
 
 The acoustic commands select FP16 Turbo explicitly. They ignore the local microphone
 TOML and never download a model. Wait for **Receiving**, speak French and English,
 and leave at least 600 ms between phrases. Transcripts appear on stdout and
-diagnostics on stderr. Ctrl-C closes SSH. Check and listen save no audio or text.
+diagnostics on stderr. Ctrl-C closes the capture channel and leaves the shared
+master available. Check and listen save no audio or text.
 Verify that a subsequent check can open and release the microphone.
 
 If SSH fails, verify the alias, Wi-Fi and existing trust and login on the Studio.
@@ -58,7 +82,7 @@ your field notes. Walking is only a label. If supervising Denise takes your
 attention, stop recording or have a second person run the Studio.
 
 ```sh
-uv run --offline denise-vr acoustic record still-1m --target denise --speaker owner --motion stationary --background quiet --distance 1
+uv run --offline denise-vr acoustic record still-1m --target denise --shared --speaker owner --motion stationary --background quiet --distance 1
 ```
 
 - Begin with a stationary pilot at 1 m. Press **n** for 15 seconds of room
@@ -69,7 +93,7 @@ uv run --offline denise-vr acoustic record still-1m --target denise --speaker ow
 - After capture, **a** accepts the take, **Enter** discards it and **q** exits
   without saving that take. Use **q** at the next prompt to pause after the
   first French and English pair. Repeat the command with identical conditions
-  to resume. SSH is only open during each take.
+  to resume. The microphone is only open during each take.
 - For a full condition, collect 22 prompts and aim for four noise takes.
   Use quiet stationary conditions at 0.5, 1 and 2 metres. Compare the 1 m set
   against the same prompts during independently controlled walking at about

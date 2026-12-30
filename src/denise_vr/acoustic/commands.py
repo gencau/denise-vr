@@ -7,14 +7,15 @@ def add_acoustic(commands):
     group = commands.add_parser("acoustic", help="Evaluate Denise's microphone on the Studio")
     actions = group.add_subparsers(dest="action", required=True)
     check = actions.add_parser("check", help="Measure five seconds of audio without saving")
-    check.add_argument("--target", required=True, help="Trusted SSH host alias or user@host")
     check.set_defaults(handler=diagnose)
     listen = actions.add_parser("listen", help="Print live bilingual Turbo transcripts")
-    listen.add_argument("--target", required=True, help="Trusted SSH host alias or user@host")
     listen.set_defaults(handler=listen_live)
     record = actions.add_parser("record", help="Collect private noise and speech takes")
     record.add_argument("session")
-    record.add_argument("--target", required=True, help="Trusted SSH host alias or user@host")
+    for remote in (check, listen, record):
+        remote.add_argument("--target", required=True, help="Trusted SSH host alias or user@host")
+        remote.add_argument("--shared", action="store_true",
+                            help="Require the authenticated OpenSSH session from ACOUSTICS.md")
     record.add_argument("--speaker", required=True, help="Pseudonym")
     record.add_argument("--motion", required=True, choices=("stationary", "walking"),
                         help="Label only. The owner controls movement separately.")
@@ -51,7 +52,7 @@ def listen_live(args):
 
     destination(args.target)
     decode, _ = turbo()
-    receive(args.target, decode)
+    receive(args.target, decode, shared=args.shared)
 
 
 def diagnose(args):
@@ -59,7 +60,7 @@ def diagnose(args):
     from .signal import levels
     import numpy as np
 
-    times, blocks = zip(*frames(args.target, 5))
+    times, blocks = zip(*frames(args.target, 5, shared=args.shared))
     info = levels(np.concatenate(blocks), times)
     if info["silent"]:
         raise RuntimeError("Digital silence for 5 s at 48 kHz mono PCM16. Check microphone routing.")

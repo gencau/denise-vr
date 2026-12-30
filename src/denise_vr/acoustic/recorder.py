@@ -41,7 +41,7 @@ def record(args):
                 key, seconds = prompt.id, SPEECH_SECONDS
             else:
                 continue
-            pcm, times, events = receive(args.target, decode, seconds)
+            pcm, times, events = receive(args.target, decode, seconds, shared=args.shared)
             info = levels(pcm, times)
             print(f"Capture closed. Peak {info['peak_dbfs']} dBFS, "
                   f"{info['clipped']} full-scale samples, {info['gaps']} delivery gaps.")

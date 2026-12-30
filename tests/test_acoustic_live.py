@@ -61,7 +61,8 @@ def test_continuous_noise_and_disconnect(monkeypatch):
 
 def test_cancel(monkeypatch):
     stopped = Event()
-    def wait(*a, stop):
+    def wait(*a, stop, shared):
+        assert not shared
         yield from stream()
         if stop.wait(2):
             stopped.set()
