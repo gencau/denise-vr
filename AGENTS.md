@@ -38,6 +38,10 @@ work in progress in `openspec/changes/`. Update this guide as the project evolve
   Keep identical audio and marks across detectors. Attribute receiver latency
   to the original capture detector. Check speech as well as noise before
   reconsidering the default.
+- Use `acoustic noise-profile` offline for private noise comparisons. Keep
+  stationary, slow and fast groups separate by room background. Natural
+  turns stay with the typical walking pace. Retain the original walking
+  minute as unknown pace. See [the pilot protocol](ACOUSTICS.md#motor-noise-pilot).
 
 ## Roadmap in priority order
 

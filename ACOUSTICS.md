@@ -179,6 +179,126 @@ until you delete the session directory. Use Finder's Go to Folder to visit that
 path. Review the session name before moving its folder to Trash. Empty Trash
 when ready to remove it. Keep the files out of Git.
 
+## Motor noise pilot
+
+Use the Studio with the prepared Silero model and the shared connection above.
+Record noise alone on the same surface in the same room. Get consent from
+everyone audible. The required speaker label is a pseudonym. Leave distance
+unset because nobody is speaking. Only the owner controls Denise, separately.
+If you need to concentrate on Denise, ask someone else to operate the Studio
+or stop the session.
+
+Run one command at a time. Begin with Denise standing still.
+
+```sh
+uv run --offline --extra silero denise-vr acoustic record motor-still-01 \
+  --target denise --shared --buffer-profile short --detector silero \
+  --speaker owner --background quiet --motion stationary
+```
+
+Press **n** and Enter to start 15 seconds of noise. After capture, press
+**a** and Enter to save, or Enter alone to discard. Repeat for a second
+accepted take, then **q** and Enter at the next prompt. Ignore the speech
+prompts. Discard accidental speech. After an interruption, repeat the same
+command to resume with earlier accepted takes intact.
+
+Repeat at a typical slow walking pace, then a fast one. **Include natural
+turns and brief slowdowns** in both. The motion option only labels the audio.
+
+```sh
+uv run --offline --extra silero denise-vr acoustic record motor-slow-01 \
+  --target denise --shared --buffer-profile short --detector silero \
+  --speaker owner --background quiet --motion walking
+```
+
+```sh
+uv run --offline --extra silero denise-vr acoustic record motor-fast-01 \
+  --target denise --shared --buffer-profile short --detector silero \
+  --speaker owner --background quiet --motion walking
+```
+
+Aim for six takes totaling 90 seconds. Note room, surface and any start or
+end offsets from **Receiving** if walking covers only part of a take. Keep
+turns inside that interval. Use a separate session for uncertain pace and
+label it `unknown` during analysis. Keep the original four `walking-1m` takes
+as a separate 60-second reference with unknown pace.
+
+### Compare motor noise offline
+
+Run this on the Mac that has the private sessions. No model, network,
+microphone or SSH session is needed. Start with just the original minute
+or any subset of the sessions you have. Each source supplies a label and
+the exact session name. Supply each session once.
+
+```sh
+uv run --offline denise-vr acoustic noise-profile --source unknown walking-1m
+```
+
+For the full pilot and reference, run
+
+```sh
+uv run --offline denise-vr acoustic noise-profile \
+  --source stationary motor-still-01 --source slow motor-slow-01 \
+  --source fast motor-fast-01 --source unknown walking-1m
+```
+
+The command includes every accepted noise take in each selected session.
+It ignores prompted speech. Use `stationary` with stationary sessions and
+`slow`, `fast` or `unknown` with walking sessions. Each background has its
+own groups. Unknown pace never contributes to the three pilot targets.
+Compare typical slow and fast walking with each other and with the stationary
+baseline. A difference can reflect a combination of pace, turns and surface.
+
+If the first fast take contained walking only from second 2 to second 9,
+append `--interval motor-fast-01 noise-1 2 9` to the full command. This selects
+seven seconds including any turns. Times are relative to the first sample,
+rounded to the nearest 48 kHz sample, with the end excluded. Use one interval
+per take at most. Omit the flag to select whole takes.
+
+Each successful run saves a new owner-only `noise-profile-*.json` index in
+the alphabetically first selected session under
+`~/Library/Application Support/denise-vr/benchmarks/.acoustic/`. It references
+the originals by session, take, checksum and sample offsets. No audio is copied.
+Keep the index and referenced sessions private. Removing an index leaves
+the recordings intact. Deleting a source session prevents repeat analysis
+and also removes any indexes stored there.
+
+To repeat on the other Mac, privately copy the selected session directories
+with their original names, WAVs, manifests and any marks to the same location
+under your home folder. Preserve owner-only permissions (700 for session
+directories and 600 for files). Run with matching labels and ranges.
+Compare selection SHA-256 values and analysis versions. Source order and
+home directory do not affect the fingerprint. Adding accepted noise takes
+changes the selection. Share aggregate results only.
+
+### Reading the motor noise measurements
+
+Levels in dBFS, full-scale samples and arrival gaps over 100 ms refer to
+the raw 48 kHz stream. The private report keeps whole-take and selected
+measurements separately. A digitally silent take counts toward recorded
+duration but contributes no usable seconds. Check quality flags even for a
+group with two takes and 30 seconds of usable audio.
+
+Version 1 measures frequency bands after the same 16 kHz conversion used
+for Whisper. Each complete second gets a Welch spectrum with a 4,096-sample
+Hann window and 50% overlap. The six bands start at 0, 150, 300, 1,000,
+3,000 and 6,000 Hz. Each includes its lower edge. The final band includes
+8,000 Hz. Reports store power fractions and the console shows percentages.
+Each second with spectral power has equal weight. Zero-power seconds and
+trailing samples are counted separately. This includes quiet periods below
+the earlier exploratory −65 dBFS cutoff, so results can differ from that study.
+
+Rhythm measures how often the sound level rises and falls. Every second,
+the analysis examines a four-second window within one selected interval.
+It uses 10 ms RMS levels in dBFS with a −120 dBFS floor, removes linear
+drift and finds the strongest peak between 0.8 and 10 Hz with a Hann window.
+Reports include the median and range of those peaks and the window count.
+Silent, constant or short sections can have no estimate. The nominal resolution
+is 0.25 Hz even when interpolation produces more digits. Overlapping windows
+share samples. A peak can reflect alternating sounds, a harmonic or random
+variation. Only the owner's labels establish the pace. Noise alone cannot
+establish command recognition quality.
+
 ## Mark speech offline
 
 ```sh

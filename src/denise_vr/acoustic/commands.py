@@ -51,6 +51,21 @@ def add_acoustic(commands):
     replay.add_argument("--threshold", type=rms_threshold,
                         help="RMS only (default uses recorded threshold or 0.0005)")
     replay.set_defaults(handler=replay_takes)
+    profile = actions.add_parser("noise-profile", help="Compare accepted noise recordings offline")
+    profile.add_argument("--source", action="append", nargs=2, required=True,
+                         metavar=("LABEL", "SESSION"),
+                         help="Repeat with stationary, slow, fast or unknown and a session name")
+    profile.add_argument("--interval", action="append", nargs=4, default=[],
+                         metavar=("SESSION", "TAKE", "START", "END"),
+                         help="One optional range in seconds per noise take (default whole take)")
+    profile.set_defaults(handler=profile_noise)
+
+
+def profile_noise(args):
+    from .noise import display, profile
+    path, report = profile(args.source, args.interval)
+    display(report)
+    print(f"Private report in the first session alphabetically | {path.name}")
 
 
 def replay_takes(args):
