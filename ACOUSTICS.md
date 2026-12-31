@@ -417,3 +417,160 @@ in `-rms`. Mark and replay those sessions too. Compare receiver median, p95
 and sample counts across live capture detectors for each motion condition.
 Both replays of one session share the original receiver measurements.
 Keep RMS as the default pending review of both speech and noise results.
+
+## Synthetic motor noise benchmark
+
+This offline experiment mixes private Mac speech clips with recordings from
+Denise in memory. It tests the effect of a single filter on recognition.
+Real speech through Denise's microphone is a separate test. Room acoustics,
+microphone response and vibration during speech can differ.
+
+Version 1 uses each complete speech clip at −60 dBFS RMS including pauses.
+This is an experimental level and carries no distance calibration. Use two
+accepted noise takes per condition with a common background. Include turns
+in slow and fast walking. Keep unknown pace out of this comparison. The
+analysis keeps noise at its original level, discards the first three seconds
+before resampling and uses a deterministic excerpt with one second of noise
+on either side of the utterance. Both languages use both takes. Each prompt
+uses matching offsets across all three conditions and seeds. Excerpts can
+overlap. Six source takes remain six independent recordings at most.
+
+The private report records speech gain, source checksums, sample offsets
+on the 16 kHz clock, achieved SNR over the embedded clip and the mixture
+checksum. Compare selection fingerprints before comparing experiments.
+Invalid or clipped mixtures stop the run. Delivery gaps are retained as
+warnings. They cannot establish source timing or packet loss.
+
+Only the mixture enters the filter. Silero sees the unfiltered stream
+in 512-sample frames at 16 kHz. Five consecutive probabilities below 0.20
+allow updates. Speech, uncertainty and partial frames freeze adaptation.
+A 512-sample Hann transform with a 256-sample hop updates only when all
+overlapping detector frames qualify. The first five eligible spectra initialize
+the estimate, followed by an exponential average with a 0.5-second time
+constant. Power subtraction with smoothing limits amplitude gains to 0.5–1.
+Each mixture starts fresh. The private report records update counts and
+filter time including Silero. If initialization never finishes, both decoder
+inputs remain identical. Both use the entire mixture, including pauses.
+
+Prepare the pinned FP16 Turbo files from README.md and the optional Silero
+installation above. From the repository root on either Mac with all private
+inputs, run a single-session check first.
+
+```sh
+uv run --offline --extra silero denise-vr benchmark suppression \
+  --speech owner-01 --stationary motor-still-01 --slow motor-slow-01 --fast motor-fast-01
+```
+
+Check for 22 clips, 66 mixtures and 330 pairs. Review SNR, inactive filters
+and delivery gaps in the private results. Then run the full experiment.
+
+```sh
+uv run --offline --extra silero denise-vr benchmark suppression \
+  --speech owner-01 --speech owner-02 --speech owner-03 \
+  --stationary motor-still-01 --slow motor-slow-01 --fast motor-fast-01
+```
+
+The full run has 66 unique utterances, 198 mixtures and 990 pairs of
+Turbo calls. The original and filtered inputs use matching seeds 42–46 in
+alternating order. The initial warm-up is excluded. The five repeats test
+decoder variation on the same examples. They add no independent recordings.
+Review retries to see whether temperature sampling occurred.
+
+A new owner-only `suppression-*.json` in the alphabetically first speech
+session contains private transcripts, source references, trial details and
+per-session results. Keep it outside Git. It remains until deleted. The
+console prints aggregates. Ctrl-C stops the run without publishing partial
+scores. A gain or loss counts a matched command trial that changed outcome.
+The private report also counts distinct affected clips. Inspect French and
+English separately, including lost commands on stationary audio. WER covers
+all prompts. Seed SD is the sample standard deviation in percentage points.
+Median and p95 filter times measure one complete mixture including Silero.
+Decoder times are separate. Neither measures live response delay.
+
+## RNNoise benchmark on the Studio
+
+### One-time RNNoise setup
+
+Run from the project root on each Apple silicon Mac that will run RNNoise.
+Install Apple's Command Line Tools if needed (`xcode-select --install`).
+Prepare local FP16 Turbo as described in README.md. Keep any optional
+Silero installation when syncing the project.
+
+```sh
+uv sync --locked --inexact
+uv run --no-sync scripts/prepare_rnnoise.py
+```
+
+Only setup needs network access. It downloads [Xiph RNNoise at revision
+70f1d25](https://github.com/xiph/rnnoise/tree/70f1d256acd4b34a572f999a05c87bf00b67730d)
+and the [matching pretrained model archive](https://media.xiph.org/rnnoise/models/rnnoise_data-0a8755f8e2d834eff6a54714ecc7d75f9932e845df35f8b59bc52a7cfe6e8b37.tar.gz).
+It checks both SHA-256 pins in `src/denise_vr/benchmark/rnnoise.py`, then
+compiles the standard model into `models/rnnoise/librnnoise.dylib` with
+Clang. The adjacent `build.json` records the local binary checksum and
+source pins. Build locally on the Studio. Keep these files outside Git.
+Rerun setup to replace a missing or mismatched build. Other commands
+do not require RNNoise.
+
+Check the native build with
+`uv run --offline --no-sync pytest -q tests/test_rnnoise.py -k native_delay`.
+Expect one pass. A skip means the library is absent. The standard model
+has a measured two-frame delay (960 samples or 20 ms at 48 kHz). The test
+checks impulses at the beginning, middle and end. The benchmark pads
+partial frames, flushes two zero frames, compensates that delay and trims
+before returning to 16 kHz. This preserves the whole decoder interval.
+
+### Run the pilot, then the full comparison
+
+Use the Studio for both runs. No SSH, microphone, Silero or live listener
+is needed. Use the same private benchmark root under
+`~/Library/Application Support/denise-vr/benchmarks/` with speech sessions
+directly inside it and the three motor sessions under `.acoustic/`.
+Both commands use the [version 1 mixtures](#synthetic-motor-noise-benchmark).
+
+```sh
+uv run --offline --no-sync denise-vr benchmark rnnoise \
+  --speech owner-01 \
+  --stationary motor-still-01 --slow motor-slow-01 --fast motor-fast-01
+```
+
+Check for selection prefix `d691e0855dca` with the current recordings,
+22 clips, 66 mixtures, 330 matched triples and 990 decodes. Check the
+reported SNR ranges, processing times and stationary losses. If the
+fingerprint differs, check the recordings and lockfile before comparing
+with prior runs. After verifying the pilot, run all three sessions.
+
+```sh
+uv run --offline --no-sync denise-vr benchmark rnnoise \
+  --speech owner-01 --speech owner-02 --speech owner-03 \
+  --stationary motor-still-01 --slow motor-slow-01 --fast motor-fast-01
+```
+
+Expect selection prefix `64ec226ae7f2`, 66 clips, 198 mixtures, 990 matched
+triples and 2,970 decodes. Each run includes a separate warm-up. Turbo
+uses automatic language detection. Seeds 42–46 repeat each mixture and
+rotate the order of the three inputs. Every input reaches Turbo, including
+quiet windows. The number of independent recordings is unchanged.
+
+### Read the results
+
+- `raw_to_rnnoise` measures the total effect relative to the original
+  16 kHz mixture. `raw_to_converted` isolates the 16 → 48 → 16 kHz round
+  trip. `converted_to_rnnoise` measures the additional effect of suppression.
+  Upsampling cannot recover the original high frequencies.
+- Review exact and equivalent gains and losses by pace and language.
+  Counts include repeats. Use distinct affected clip counts in the private
+  report to spot repeated losses. WER includes conversation. A stationary
+  warning can reflect any command loss, more empty outputs or worse mean
+  WER, even within a single session.
+- Conversion time includes one shared upsampling and both downsamplings.
+  RNNoise time includes state creation, padding, processing and flushing.
+  Both are measured once per mixture. Decoder times are per scored call.
+  These offline measurements cannot establish live response delay.
+- Each completed run adds an owner-only `rnnoise-*.json` file in the first
+  speech session alphabetically (`owner-01` here). Use `summary.by_session`
+  for breakdowns and `examples` for individual source offsets, levels, hashes,
+  retries, transcripts and scores. Keep these files private and outside Git.
+  Delete the specific report in Finder when finished. Ctrl-C cancels before
+  publication. No intermediate audio is saved.
+- Verify any promising result separately on native microphone recordings
+  before changing live behavior. No result automatically enables RNNoise.

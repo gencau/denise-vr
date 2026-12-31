@@ -19,6 +19,14 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("session", help="Completed recording session name")
     repeat = actions.add_parser("repeat", help="Measure offline repeatability across five seeds")
     repeat.add_argument("session", help="Completed recording session name")
+    for name, help_text in (("suppression", "Compare synthetic motor noise pairs offline"),
+                            ("rnnoise", "Compare raw, converted and RNNoise audio offline")):
+        experiment = actions.add_parser(name, help=help_text)
+        experiment.add_argument("--speech", required=True, action="append", metavar="SESSION",
+                                help="Complete speech session, repeat to add another")
+        for condition in ("stationary", "slow", "fast"):
+            experiment.add_argument(f"--{condition}", required=True, metavar="SESSION",
+                                    help=f"Acoustic session with two {condition} noise takes")
     from .acoustic.commands import add_acoustic
     add_acoustic(commands)
     args = parser.parse_args(argv)
@@ -29,6 +37,14 @@ def main(argv: list[str] | None = None) -> int:
             from .session import listen
 
             listen(read_settings(args.config))
+        elif args.action in ("suppression", "rnnoise"):
+            if args.action == "rnnoise":
+                from .benchmark import rnnoise_benchmark as experiment
+            else:
+                from .benchmark import suppression as experiment
+
+            experiment.run(args.speech, [("stationary", args.stationary), ("slow", args.slow),
+                                         ("fast", args.fast)])
         elif args.action == "record":
             from .benchmark.recorder import record_session
 

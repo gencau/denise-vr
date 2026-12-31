@@ -42,6 +42,15 @@ work in progress in `openspec/changes/`. Update this guide as the project evolve
   stationary, slow and fast groups separate by room background. Natural
   turns stay with the typical walking pace. Retain the original walking
   minute as unknown pace. See [the pilot protocol](ACOUSTICS.md#motor-noise-pilot).
+- Use [the synthetic suppression benchmark](ACOUSTICS.md#synthetic-motor-noise-benchmark)
+  only offline. Keep mix settings and seeds fixed within comparisons. Check
+  stationary regressions and validate on separately authorized real recordings
+  before considering any change to live audio.
+- For [RNNoise](ACOUSTICS.md#rnnoise-benchmark-on-the-studio), build the
+  optional pinned library on each Mac. Use the MacBook for tests and small
+  checks, the Studio for the timed pilot and full comparison. Compare
+  against raw and resampled speech. Keep native binaries and private
+  diagnostics outside Git.
 
 ## Roadmap in priority order
 
