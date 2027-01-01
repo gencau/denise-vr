@@ -85,3 +85,38 @@ def test_backlog(monkeypatch, capsys):
     with pytest.raises(RuntimeError, match="Take dropped"):
         live.receive(
             "duck", lambda samples: (end.wait(0.2), "")[1], seconds=4)
+
+
+@pytest.mark.parametrize("flags, mode, output", [
+    ([], "auto", "text"),
+    (["--language", "en"], "en", "text"),
+    (["--output", "jsonl"], "auto", "jsonl"),
+    (["--language", "en", "--output", "jsonl"], "en", "jsonl"),
+])
+def test_listen_flags(monkeypatch, flags, mode, output):
+    prepare = Mock()
+    receive = Mock()
+    monkeypatch.setattr(live, "check_models", lambda names: {
+        live.TURBO: {"config_sha256": live.CONFIG_SHA256}})
+    monkeypatch.setattr(live, "prepare", prepare)
+    monkeypatch.setattr(live, "receive", receive)
+    assert main(["acoustic", "listen", "--target", "duck", *flags]) == 0
+    assert prepare.call_args.args[0].language == mode
+    assert receive.call_args.kwargs["language"] == mode
+    assert receive.call_args.kwargs["output"] == output
+    assert receive.call_args.kwargs["detector"].info["name"] == "rms"
+
+
+@pytest.mark.parametrize("action, flag, value", [
+    ("listen", "--output", "yaml"), ("listen", "--language", "fr"),
+    ("check", "--language", "en"), ("check", "--output", "jsonl"),
+    ("replay", "--output", "jsonl"),
+])
+def test_bad_listener_options_fail_before_connection(action, flag, value, monkeypatch):
+    prepare = Mock()
+    monkeypatch.setattr(live, "turbo", prepare)
+    args = ["pilot"] if action == "replay" else ["--target", "duck"]
+    with pytest.raises(SystemExit) as exc:
+        main(["acoustic", action, *args, flag, value])
+    assert exc.value.code == 2
+    prepare.assert_not_called()

@@ -20,7 +20,11 @@ def add_acoustic(commands):
     check.add_argument("--timing", action="store_true",
                        help="Print arrival offsets and batch sizes for completed 20 ms blocks")
     check.set_defaults(handler=diagnose)
-    listen = actions.add_parser("listen", help="Print live bilingual Turbo transcripts")
+    listen = actions.add_parser("listen", help="Print live Turbo transcripts")
+    listen.add_argument("--language", choices=("auto", "en"), default="auto",
+                        help="Automatic language selection (default) or English decoding")
+    listen.add_argument("--output", choices=("text", "jsonl"), default="text",
+                        help="Plain text (default) or version 1 JSON Lines events")
     listen.set_defaults(handler=listen_live)
     record = actions.add_parser("record", help="Collect private noise and speech takes")
     record.add_argument("session")
@@ -90,9 +94,9 @@ def listen_live(args):
 
     destination(args.target)
     detector = prepare_detector(args.detector, args.threshold)
-    decode, _ = turbo()
+    decode, _ = turbo(language=args.language)
     receive(args.target, decode, shared=args.shared, detector=detector,
-            buffer_profile=args.buffer_profile)
+            buffer_profile=args.buffer_profile, language=args.language, output=args.output)
 
 
 def diagnose(args):

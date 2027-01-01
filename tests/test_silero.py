@@ -212,3 +212,27 @@ def test_quiet_live_and_replay_match_across_resets(monkeypatch, capsys):
         assert [(e["start"], e["end"]) for e in events] == [(4800, 57600)]
         np.testing.assert_array_equal(decode.call_args.args[0], decoded)
     assert decode.call_count == 3
+
+
+def test_english_events_with_silero(monkeypatch, capsys):
+    import json
+    from denise_vr.acoustic import live
+    from denise_vr.cli import main
+
+    def frames(*args, **kwargs):
+        assert kwargs["shared"] and kwargs["buffer_profile"] == "short"
+        for i in range(80):
+            yield i / 50, np.full(960, 1024, np.int16)
+
+    monkeypatch.setattr(silero, "Model", lambda: Scripted([1.0] * 10))
+    monkeypatch.setattr(live, "frames", frames)
+    monkeypatch.setattr(live, "turbo", lambda language: (lambda x: "Denise, dance.", {}))
+    assert main(["acoustic", "listen", "--target", "duck", "--shared",
+                 "--detector", "silero", "--buffer-profile", "short",
+                 "--language", "en", "--output", "jsonl"]) == 0
+    out, err = capsys.readouterr()
+    row = json.loads(out)
+    assert row["mode"] == "en" and row["detector"] == "silero"
+    assert row["start"] == 0 < row["end"] <= 80 * 960
+    assert row["rms_dbfs"] == row["peak_dbfs"] == -30.1
+    assert row["text"] == "Denise, dance." and "Detector | silero" in err

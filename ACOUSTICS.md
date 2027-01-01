@@ -144,6 +144,47 @@ use the microphone. Do not stop services or change settings. On silence, a stall
 or an overrun, inspect the connection and capture conditions before restarting.
 Large backlogs drop incoming live phrases and invalidate recording takes.
 
+### English events for a separate interpreter
+
+Start offline with the [version 1 contract and synthetic samples](examples/transcription-v1/README.md).
+Compare the first lines of `english.jsonl` and `english.expected.jsonl`.
+The second file contains reference decisions for manual comparison.
+The Python application only produces transcription events.
+
+From a prepared VR checkout, check the sample files and the listener without
+a sibling checkout, microphone, SSH or model weights.
+
+```sh
+(cd examples/transcription-v1 && shasum -a 256 -c SHA256SUMS)
+uv run --offline --no-sync pytest -q tests/test_transcription_events.py tests/test_acoustic_events.py
+```
+
+For a later owner-initiated stationary session on the Studio, prepare
+[Silero](#optional-silero-setup), FP16 Turbo and the
+[shared connection](#open-one-authenticated-connection-on-the-studio) first.
+The following command starts microphone capture and shows transcripts on stdout.
+
+```sh
+uv run --offline --extra silero denise-vr acoustic listen \
+  --target denise --shared --buffer-profile short --detector silero \
+  --language en --output jsonl
+```
+
+Only `acoustic listen` accepts these two independent options.
+`--language en` requests English decoding even if someone speaks another
+language. `--output jsonl` flushes one UTF-8 object per decoded phrase,
+including empty results. Keep stderr separate from a pipeline. It carries
+the session ID at the first block, warnings and final loss counts.
+The receiver counts gaps over 100 ms and drops from its two-phrase queue
+or size limits. No event means no decoded phrase. It cannot establish
+that nobody spoke.
+
+Use Ctrl-C to stop. A closed pipe stops capture on the next failed write.
+The listener saves no files. Redirected output can contain household speech,
+so keep any intentional logs private and outside Git. To return to bilingual
+plain text, omit both flags or use `--language auto --output text`. The
+detector and buffer profile remain independent of those choices.
+
 ## Record a condition
 
 Use a new session name for each combination of speaker, motion, background and

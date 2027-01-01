@@ -52,7 +52,7 @@ def test_shared_expired_no_fallback(action, fake, monkeypatch, capsys):
     from denise_vr.acoustic import live
     from denise_vr.cli import main
 
-    monkeypatch.setattr(live, "turbo", lambda: (None, {}))
+    monkeypatch.setattr(live, "turbo", lambda **kwargs: (None, {}))
     proc, popen = fake(errors=b"Connection closed", status=255)
     assert main(["acoustic", action, "--target", "duck", "--shared"]) == 1
     assert "Shared SSH session unavailable" in capsys.readouterr().err
@@ -193,3 +193,58 @@ def test_quiet_gate_and_delivery_timing(monkeypatch, capsys):
     assert Settings.threshold == 0.01
     assert main([*args, "--threshold", "0.01"]) == 0
     assert "active 20 ms blocks 0/250" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("failure", ["cancel", "pipe", "ssh"])
+def test_jsonl_releases_shared_capture(failure, fake, monkeypatch, capsys, tmp_path):
+    from denise_vr.acoustic import live
+    from denise_vr.acoustic.detectors import Phrase
+    from denise_vr.acoustic.events import EventWriter
+    from denise_vr.cli import main
+
+    monkeypatch.chdir(tmp_path)
+    proc, popen = fake(status=255 if failure == "ssh" else 0, running=failure != "ssh")
+    read, write = os.pipe()
+    proc.stdout.close()
+    proc.stdout = os.fdopen(read, "rb", buffering=0)
+    if failure == "ssh":
+        os.close(write)
+    else:
+        os.write(write, bytes(stream.BLOCK * 2))
+    detector = MagicMock()
+    detector.info = {"name": "rms"}
+    detector.push.return_value = Phrase(0, stream.BLOCK, np.zeros(stream.BLOCK), False)
+    monkeypatch.setattr("denise_vr.acoustic.detectors.prepare_detector", lambda *args: detector)
+
+    def decode(samples):
+        if failure == "cancel":
+            raise KeyboardInterrupt
+        return "private phrase"
+
+    monkeypatch.setattr(live, "turbo", lambda **kwargs: (decode, {}))
+    if failure == "pipe":
+        monkeypatch.setattr(EventWriter, "emit", MagicMock(side_effect=BrokenPipeError()))
+    try:
+        result = main(["acoustic", "listen", "--target", "duck", "--shared",
+                       "--language", "en", "--output", "jsonl"])
+    finally:
+        if failure != "ssh":
+            os.close(write)
+    out, err = capsys.readouterr()
+    assert result == (130 if failure == "cancel" else 1)
+    assert not out and "private phrase" not in err
+    assert "SSH capture closed" in err and "dropped 0" in err
+    assert not list(tmp_path.iterdir())
+    assert proc.stdout.closed and proc.stderr.closed
+    popen.assert_called_once()
+    args = popen.call_args.args[0]
+    assert args[args.index("-S") + 1] == stream.CONTROL_PATH
+    assert "-oProxyCommand=/usr/bin/false" in args and "-O" not in args
+    assert args[-1] == stream.COMMAND
+    if failure != "ssh":
+        proc.terminate.assert_called_once()
+        proc.wait.assert_called_once()
+    else:
+        assert "Shared SSH session unavailable" in err
+        proc.terminate.assert_not_called()
+    assert detector.reset.call_count == 2

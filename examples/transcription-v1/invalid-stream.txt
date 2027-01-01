@@ -1,0 +1,5 @@
+{"v":1,
+{"v":1,"session":"0123456789abcdef0123456789abcdef","seq":1,"mode":"en","text":"Denise, sit down.","start":0,"end":38400,"capped":false,"model":"large-v3-turbo-fp16","detector":"rms","rms_dbfs":-30.1,"peak_dbfs":-24.08,"decode_ms":403.5,"gaps":0,"dropped":0}
+{"v":1,"session":"0123456789abcdef0123456789abcdef","seq":1,"mode":"en","text":"Denise, sit down.","start":0,"end":38400,"capped":false,"model":"large-v3-turbo-fp16","detector":"rms","rms_dbfs":-30.1,"peak_dbfs":-24.08,"decode_ms":403.5,"gaps":0,"dropped":0}
+{"v":1,"session":"0123456789abcdef0123456789abcdef","seq":3,"mode":"en","text":"Denise, say yes.","start":76800,"end":115200,"capped":false,"model":"large-v3-turbo-fp16","detector":"rms","rms_dbfs":-30.1,"peak_dbfs":-24.08,"decode_ms":403.5,"gaps":0,"dropped":0}
+{"v":1,"session":"0123456789abcdef0123456789abcdef","seq":2,"mode":"en","text":"Denise, stand up.","start":38400,"end":76800,"capped":false,"model":"large-v3-turbo-fp16","detector":"rms","rms_dbfs":-30.1,"peak_dbfs":-24.08,"decode_ms":403.5,"gaps":0,"dropped":0}

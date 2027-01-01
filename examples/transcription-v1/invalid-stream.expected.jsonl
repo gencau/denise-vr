@@ -1,0 +1,5 @@
+{"v":1,"session":null,"seq":null,"dry_run":true,"decision":"rejected","intent":null,"reason":"invalid_event"}
+{"v":1,"session":"0123456789abcdef0123456789abcdef","seq":1,"dry_run":true,"decision":"matched","intent":"sit","reason":null}
+{"v":1,"session":"0123456789abcdef0123456789abcdef","seq":1,"dry_run":true,"decision":"rejected","intent":null,"reason":"stale_sequence"}
+{"v":1,"session":"0123456789abcdef0123456789abcdef","seq":3,"dry_run":true,"decision":"matched","intent":"yes","reason":null}
+{"v":1,"session":"0123456789abcdef0123456789abcdef","seq":2,"dry_run":true,"decision":"rejected","intent":null,"reason":"stale_sequence"}

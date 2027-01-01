@@ -38,6 +38,13 @@ work in progress in `openspec/changes/`. Update this guide as the project evolve
   Keep identical audio and marks across detectors. Attribute receiver latency
   to the original capture detector. Check speech as well as noise before
   reconsidering the default.
+- Only `acoustic listen` offers `--language en` and `--output jsonl`.
+  Omit both to restore bilingual text. Keep diagnostic messages on stderr.
+  Follow the [v1 event contract](examples/transcription-v1/README.md) and
+  [offline checks](ACOUSTICS.md#english-events-for-a-separate-interpreter).
+  The owner writes all of `denise-brain`, including build files and tests.
+  Provide hints or review when requested. Keep decisions as synthetic
+  reference data here and leave command mapping to the separate interpreter.
 - Use `acoustic noise-profile` offline for private noise comparisons. Keep
   stationary, slow and fast groups separate by room background. Natural
   turns stay with the typical walking pace. Retain the original walking
@@ -56,7 +63,7 @@ work in progress in `openspec/changes/`. Update this guide as the project evolve
 
 1. Keep multilingual Whisper large-v3 Turbo (FP16) on the Studio. Use an explicit TOML file with `model = "models/whisper-large-v3-turbo"` and `language = "auto"` at the repo root and pass it with `--config`. The CLI defaults to Small. Benchmark quantized Turbo on the same Studio recordings before reconsidering the live model.
 2. Evaluate the face microphone with Studio recognition before adding filters. Only the owner operates Denise during walking tests. Later, plan a separate English-only onboard recognition experiment and consider French as an extension.
-3. Add the Denise wake word and deterministic commands. Introduce a mock robot, a high-level communication interface and a behaviour manager to prevent conflicting actions when planning command execution.
+3. Supply transcript events to the owner's separate C++17 interpreter for wake-word checks, deterministic commands and mock decisions. Future integration requires separate review.
 4. Detect music and request a five-second dance only if an existing safe high-level behaviour has been verified. The motion approval rule still applies.
 5. Explore local conversation with Ollama on the Studio.
 

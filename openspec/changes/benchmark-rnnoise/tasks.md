@@ -19,5 +19,5 @@
 
 ## 4. Evaluate the existing recordings
 
-- [ ] 4.1 Run one complete speech session against the six noise takes. Verify 22 clips, 66 mixtures, 330 matched triples and 990 scored decodes. Check signal levels, alignment, timings, report privacy and source integrity.
-- [ ] 4.2 Run all three sessions after verifying the pilot. Check the original selection fingerprint, 66 clips, 198 mixtures, 990 triples and 2,970 scored decodes. Report aggregate gains and losses against both controls, WER, empty results, variation, stationary regressions and processing costs by language and pace. Record the limits of synthetic evidence for the subsequent dictionary and stationary trials.
+- [x] 4.1 Run one complete speech session against the six noise takes. Verify 22 clips, 66 mixtures, 330 matched triples and 990 scored decodes. Check signal levels, alignment, timings, report privacy and source integrity.
+- [x] 4.2 Run all three sessions after verifying the pilot. Check the original selection fingerprint, 66 clips, 198 mixtures, 990 triples and 2,970 scored decodes. Report aggregate gains and losses against both controls, WER, empty results, variation, stationary regressions and processing costs by language and pace. Record the limits of synthetic evidence for the subsequent dictionary and stationary trials.
