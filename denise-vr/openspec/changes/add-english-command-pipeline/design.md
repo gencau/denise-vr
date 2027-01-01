@@ -39,6 +39,21 @@ An eventual split across machines will require a separately reviewed,
 authenticated transport and freshness policy. A Unix pipe works only
 when both processes are on the same host.
 
+### Two separate checks for “Denise”
+
+During today's owner-started SSH tests, all microphone audio reaches the
+Studio. Silero finds speech there. A text check after transcription cannot
+reduce that traffic. The separate [onboard wake-word evaluation](../evaluate-onboard-wake-word/proposal.md)
+will simulate detecting “Denise” at the microphone and forwarding only a
+bounded utterance, including the buffered beginning of the name.
+
+The acoustic check decides when to send audio. The interpreter still
+decides whether the transcript starts with “Denise” and contains one
+complete command. Turbo can miss the name even after a correct trigger.
+Preserve its actual output and reject “sit down” alone in either path.
+The v1 event, local pipe and C++ exercises stay the same. The interpreter
+needs no audio, wake detector, trigger flag or listening state.
+
 ### Version 1 stream
 
 Add `--language en` and `--output jsonl` to `acoustic listen` independently.
@@ -114,7 +129,7 @@ influences the next one.
 
 ### 2. Separate matching from input and output
 
-Set up your project, CMake and a CTest target with Catch2. Move the
+Use your CMake and GoogleTest target with CTest. Move the
 first checks into repeatable tests. Add the other six canonical phrases
 from the table below. Decide which punctuation is harmless and why a
 question mark matters. Keep all output outside the matching rules.
@@ -187,7 +202,7 @@ a time. Retain only the mock's most recent intent and counters. Avoid an
 action queue or scheduler until a real execution contract exists.
 
 Use pinned CMake dependencies for toml++, nlohmann/json, spdlog and
-test-only Catch2. Record versions, checksums and licenses. Provision
+test-only GoogleTest. Record versions, checksums and licenses. Provision
 dependencies once and support offline rebuilds from the prepared cache.
 Keep JSON, log sinks and file paths out of the matcher. Configure CTest
 with the same synthetic cases on both targets.
@@ -216,9 +231,42 @@ case, convert curly apostrophes to straight ones, treat commas and ASCII
 whitespace as word boundaries, collapse spaces and remove trailing periods
 or exclamation marks. Preserve apostrophes, negations and question marks.
 Reject unsupported punctuation or characters for matching. Require the
-first complete token to be `denise` and match the entire remaining phrase.
-Never concatenate events, apply fuzzy matching or infer intent from a
-substring. A question such as “Denise, dance?” remains unknown.
+first complete token to be `denise`. Keep the rest of that event intact,
+including the words before and after any match. Never concatenate events.
+
+### Candidate extraction and the final decision
+
+The owner’s C++ library finds dictionary phrases at whole-token boundaries.
+A regular expression can locate a phrase. A hit alone cannot authorize a
+match. Choose the longest phrase among nested aliases for the same intent
+at one occurrence, regardless of dictionary order. For example, “sit down”
+wins over “sit”. Reject other ambiguous overlaps or multiple occurrences,
+including repeated commands, before calling any model.
+
+For a single candidate retain its intent ID, configured phrase and half-open
+UTF-8 byte span in the normalized text after the name. Preserve negation,
+questions and additional clauses. The [classifier contract](../add-intent-validation/design.md#scoring-contract)
+defines the inputs. These are internal values and do not change v1 JSONL.
+
+| After the wake word | Candidate | Baseline result | Later evaluation |
+| --- | --- | --- | --- |
+| sit down | `sit` | Match | Score the complete request |
+| could you sit down? | `sit` | Unknown command | Test a polite request |
+| should I sit down? | `sit` | Unknown command | Test a question about the speaker |
+| don't sit down | `sit` | Unknown command | Test negation as a negative example |
+| sit down and stand up | Multiple | Unknown command | Reject before scoring |
+| have a seat | None | Unknown command | Eligible for offline discovery only |
+
+The standalone baseline accepts only an exact complete configured phrase.
+A question such as “Denise, dance?” remains unknown. The first evaluation
+observes scores alongside that baseline without changing a decision. Codex
+owns the separate classifier, including its native scorer. The owner decides
+when to integrate it and controls all thresholds and mock decisions.
+A rejected candidate, failed score or ambiguous match ends processing.
+Only an eligible phrase with zero candidates may reach later discovery.
+Review suggestions manually before changing the dictionary.
+
+### Decision output
 
 Emit one flushed JSON decision per input. Unmatched decisions use
 `decision=rejected`, `intent=null` and a stable reason. Check in order
@@ -253,7 +301,7 @@ repositories, then pipe offline fixture-driven listener output into the
 owner's executable on the Studio. Check decision IDs and reasons, exit
 statuses and cleanup if either side exits early. Record both revisions
 and fixture hashes. No SSH or hardware is needed. If a case differs, trace
-it together with the owner retaining responsibility for all C++ edits.
+it together with the owner retaining responsibility for all edits in `denise-brain`.
 
 For a later, owner-started stationary test
 on the Studio, an example invocation from the VR checkout is

@@ -8,3 +8,4 @@ models/
 denise-vr.toml
 # Private Studio recordings, manifests and transcription reports
 /benchmarks/
+build/

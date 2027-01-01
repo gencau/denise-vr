@@ -27,6 +27,11 @@ The acoustic listener SHALL support independent `--language auto|en` and `--outp
 
 In JSON Lines mode the listener SHALL flush one version 1 UTF-8 object per decoded phrase, including empty results, in capture order. It MUST include a session ID, increasing sequence, decoder mode, text, source interval, cap flag, model and detector identity, signal levels and decoding time. Each line including LF MUST fit within 16 KiB. Human diagnostics MUST stay on stderr.
 
+#### Scenario: Preserve the decoded wake word
+- **WHEN** the decoder returns “Denise, sit down.” or just “Sit down.”
+- **THEN** the v1 `text` field carries exactly that result without removing or inserting the name
+- **AND** the producer adds no wake authorization field
+
 #### Scenario: Punctuation and embedded line breaks
 - **WHEN** a finalized transcript contains quotes, Unicode or a newline
 - **THEN** one parseable line carries the unchanged text with JSON escaping and no surrounding banner

@@ -14,7 +14,7 @@ Denise needs a way to show which English commands she understood in everyday hou
 ### C++17 plan — project owner in `denise-brain`
 
 - The owner creates the sibling repository and writes all its files, including build configuration, source, tests and documentation. Follow the [C++ learning plan](design.md#cpp-learning-plan) at the owner's pace.
-- Recognize seven English commands following “Denise” in the same phrase. Explain rejected input. Keep accepted wording in a small, validated TOML dictionary.
+- Extract whole-word candidates for seven English commands after “Denise” in the same phrase. Keep the exact-phrase baseline for final decisions and explain rejections. Keep accepted wording in a small, validated TOML dictionary.
 - Support opt-in, bounded diagnostics and owner corrections for stationary household trials. Keep audio out of the interpreter and transcript retention off by default.
 - Build and run interpreter tests on Apple silicon macOS and ARM64 Linux. When the owner is ready, compare both applications using the same examples, including negative cases.
 
@@ -32,5 +32,7 @@ Denise needs a way to show which English commands she understood in everyday hou
 The [Python checklist](tasks.md) and the owner's C++ learning plan can proceed independently. The two behavior specs describe the eventual pipeline. Completing the Python checklist establishes only the producer side. Keep the C++ spec as an acceptance reference and verify both sides before archiving the combined change.
 
 Codex may explain concepts, offer hints or review the owner's work on request. A request to apply this change does not authorize Codex to create or edit `../denise-brain`, supply a C++ solution or complete the owner's exercises. Neither application imports or links the other.
+
+The separate [intent validation plan](../add-intent-validation/proposal.md) assigns classifier training, evaluation and the standalone C++17 scoring library to Codex. The owner retains candidate extraction, integration and final decisions in `denise-brain`. The baseline runs independently with no classifier. Both the listener and the v1 examples remain unchanged by that follow-up.
 
 The first trial uses unfiltered microphone audio, Silero and local FP16 Turbo on the Studio. Stationary is an owner-supplied test condition. No movement, robot adapter, firmware changes, on-device installation, network service, noise suppression, LLM or French command mapping is included.

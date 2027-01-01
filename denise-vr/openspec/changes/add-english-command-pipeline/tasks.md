@@ -29,5 +29,6 @@ Its first exercise can start independently of this checklist.
 ## Workflow follow-up
 
 - Python completion means the listener and examples are ready. It makes no claim about the status of the owner's interpreter.
-- When the owner is ready, perform the [shared integration check](design.md#shared-integration-check) together. The owner decides when to request hints or review and makes all C++ changes. Verify the interpreter spec and the shared pipeline before archiving the combined change.
+- When the owner is ready, perform the [shared integration check](design.md#shared-integration-check) together. The owner decides when to request hints or review and owns all changes to `denise-brain`. Verify the interpreter spec and the shared pipeline before archiving the combined change.
 - A stationary household trial requires separate owner participation. Keep recordings and private logs outside Git. No robot installation or physical execution is included.
+- Keep the v1 examples as the exact-match baseline. The owner checks candidate spans, ambiguous matches and the no-candidate path in the brain. Codex owns [classifier training and C++ scoring](../add-intent-validation/tasks.md) separately. Compare scores together on synthetic examples before considering integration. Neither classifier work nor model availability blocks the listener checklist.
