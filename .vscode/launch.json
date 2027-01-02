@@ -13,12 +13,25 @@
             "cwd": "${workspaceFolder}"
         },
         {
-            "name": "Launch",
+            "name": "Denise Brain - Interactive",
             "type": "lldb",
             "request": "launch",
-            "program": "${workspaceRoot}/<your program>",
+            "program": "${workspaceFolder}/build/denise-brain",
             "args": [],
-            "cwd": "${workspaceRoot}"
+            "cwd": "${workspaceFolder}",
+            "terminal": "integrated"
+        },
+        {
+            "name": "Denise Brain - Replay English",
+            "type": "lldb",
+            "request": "launch",
+            "program": "${workspaceFolder}/build/denise-brain",
+            "cwd": "${workspaceFolder}",
+            "stdio": [
+                "${workspaceFolder}/denise-vr/examples/transcription-v1/english.jsonl",
+                null,
+                null
+            ]
         }
     ]
 }
