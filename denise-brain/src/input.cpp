@@ -37,7 +37,7 @@ namespace {
     };
 
     constexpr std::string_view FILLER_CHARS = " \n\r\t";
-    constexpr std::string_view PUNCTUATION = ",!?.";
+    constexpr std::string_view PUNCTUATION = ",!.";
 }
 
 static void trim(std::string& text, const std::string_view toTrim)

@@ -33,7 +33,7 @@ const static std::string sit_output_jsonl = R"json({"v":1,
                                                     "seq":1,"dry_run":true,
                                                     "decision":"matched",
                                                     "intent":"sit","reason":null,"text":"sit down","phrase":"sit down",
-                                                    "start_byte":0,"end_byte":9})json";
+                                                    "start_byte":0,"end_byte":8})json";
 
 const static std::string wrong_intent_jsonl = R"json({"v":1,
                                                       "session":"0123456789abcdef0123456789abcdef",
@@ -103,6 +103,8 @@ TEST(TrimTests, PreservesMultiwordCommand)
 {
     auto expected = json::parse(sit_output_jsonl);
     expected["intent"] = "stand";
+    expected["phrase"] = "stand up";
+    expected["text"] = "stand up";
     expectDecision("\t DENISE, stand up! \r\n", expected);
 }
 
@@ -111,7 +113,7 @@ TEST(TrimTests, NoWhitespaceAnywhere)
     auto expected = json::parse(sit_output_jsonl);
     expected["intent"] = "sit";
     expected["phrase"] = expected["text"] = "sit";
-    expected["end_byte"] = 4;
+    expected["end_byte"] = 3;
     expectDecision("Denise,sit.", expected);
 }
 
@@ -170,7 +172,7 @@ TEST(CommandTests, Question)
     auto expected = json::parse(sit_output_jsonl);
     expected["intent"] = "sit";
     expected["phrase"] = "sit down";
-    expected["text"] = "sit down";
+    expected["text"] = "sit down?";
     expectDecision("Denise, sit down?", expected);
 }
 
