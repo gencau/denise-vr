@@ -1,0 +1,7 @@
+{"text":"sit down","candidate":"sit","phrase":"sit down","start_byte":0,"end_byte":8,"requested":true}
+{"text":"don't sit down","candidate":"sit","phrase":"sit down","start_byte":6,"end_byte":14,"requested":false}
+{"text":"could you sit down?","candidate":"sit","phrase":"sit down","start_byte":10,"end_byte":18,"requested":true}
+{"text":"should i sit down?","candidate":"sit","phrase":"sit down","start_byte":9,"end_byte":17,"requested":false}
+{"text":"he said \"sit down\"","candidate":"sit","phrase":"sit down","start_byte":9,"end_byte":17,"requested":false}
+{"text":"stand up slowly","candidate":"stand","phrase":"stand up","start_byte":0,"end_byte":8,"requested":false}
+{"text":"josé asked me to dance","candidate":"dance","phrase":"dance","start_byte":18,"end_byte":23,"requested":false}

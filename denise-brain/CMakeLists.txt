@@ -10,8 +10,27 @@ add_library(denise-brain-core STATIC
             src/input.cpp
             )
 
-target_include_directories(denise-brain-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_include_directories(denise-brain-core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_options(denise-brain-core PRIVATE -Wall -Wextra -Wpedantic)
+
+add_executable(denise-brain 
+    src/main.cpp
+    src/logger/logger.cpp)
+
+target_link_libraries(denise-brain PRIVATE denise-brain-core)
+
+# The scorer exports its own include directory. A standalone brain build can omit it.
+option(DENISE_BRAIN_WITH_NLU "Link the local intent scorer when available" ON)
+set(deniseNluSourceDir "${CMAKE_CURRENT_SOURCE_DIR}/../denise-vr/denise-nlu")
+if(DENISE_BRAIN_WITH_NLU AND EXISTS "${deniseNluSourceDir}/CMakeLists.txt")
+    add_subdirectory("${deniseNluSourceDir}" "${CMAKE_CURRENT_BINARY_DIR}/denise-nlu")
+    target_link_libraries(denise-brain-core PRIVATE denise::nlu)
+    target_link_libraries(denise-brain PRIVATE denise::nlu)
+    target_compile_definitions(denise-brain-core PRIVATE DENISE_BRAIN_HAS_NLU=1)
+    message(STATUS "Denise Brain — native intent scorer enabled")
+else()
+    message(STATUS "Denise Brain — building without the native intent scorer")
+endif()
 
 # Tests
 include(FetchContent)

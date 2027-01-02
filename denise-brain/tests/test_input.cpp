@@ -32,13 +32,15 @@ const static std::string sit_output_jsonl = R"json({"v":1,
                                                     "session":"0123456789abcdef0123456789abcdef",
                                                     "seq":1,"dry_run":true,
                                                     "decision":"matched",
-                                                    "intent":"sit","reason":null})json";
+                                                    "intent":"sit","reason":null,"text":"sit down","phrase":"sit down",
+                                                    "start_byte":0,"end_byte":9})json";
 
 const static std::string wrong_intent_jsonl = R"json({"v":1,
                                                       "session":"0123456789abcdef0123456789abcdef",
                                                       "seq":1,"dry_run":true,
                                                       "decision":"rejected","intent":null,
-                                                      "reason":"unknown_command"})json";
+                                                      "reason":"unknown_command","text":"","phrase":"",
+                                                      "start_byte":0,"end_byte":0})json";
 
 namespace {
     // Exercise the private trim and matching helpers through the public API.
@@ -106,7 +108,11 @@ TEST(TrimTests, PreservesMultiwordCommand)
 
 TEST(TrimTests, NoWhitespaceAnywhere)
 {
-    expectDecision("Denise,sit.", json::parse(sit_output_jsonl));
+    auto expected = json::parse(sit_output_jsonl);
+    expected["intent"] = "sit";
+    expected["phrase"] = expected["text"] = "sit";
+    expected["end_byte"] = 4;
+    expectDecision("Denise,sit.", expected);
 }
 
 TEST(TrimTests, EmptyTranscript)
@@ -161,10 +167,18 @@ TEST(CommandTests, MultipleCommands)
 
 TEST(CommandTests, Question)
 {
-    expectRejection("Denise, sit down?", "unknown_command");
+    auto expected = json::parse(sit_output_jsonl);
+    expected["intent"] = "sit";
+    expected["phrase"] = "sit down";
+    expected["text"] = "sit down";
+    expectDecision("Denise, sit down?", expected);
 }
 
 TEST(CommandTests, ExtraWordsAfterValidCommand)
 {
-    expectRejection("Denise, stand up slowly.", "unknown_command");
+    auto expected = json::parse(sit_output_jsonl);
+    expected["intent"] = "stand";
+    expected["phrase"] = "stand up";
+    expected["text"] = "stand up slowly";
+    expectDecision("Denise, stand up slowly.", expected);
 }

@@ -30,8 +30,8 @@ namespace {
 
         {Intent::FOLLOW, "follow me", "follow"},
 
-        {Intent::COME, "come", "come"},
         {Intent::COME, "come here", "come"},
+        {Intent::COME, "come", "come"},
 
         {Intent::LOVE, "do you love me", "love"}
     };
@@ -135,6 +135,10 @@ std::optional<nlohmann::json> interpretUtterance(const std::string& line)
     jout["session"] = j["session"].get<std::string>();
     jout["seq"] = j["seq"].get<int>();
     jout["dry_run"] = true;
+    jout["text"] = ""; 
+    jout["phrase"] = ""; // recognized keywords
+    jout["start_byte"] = 0;
+    jout["end_byte"] = 0;
 
     std::string text = j["text"].get<std::string>();
     toLower(text); // modifies in-place
@@ -163,6 +167,10 @@ std::optional<nlohmann::json> interpretUtterance(const std::string& line)
             jout["intent"] = intent->id;
             jout["decision"] = "matched";
             jout["reason"] = nullptr;
+            jout["text"] = text; // text without wake word
+            jout["phrase"] = intent->keywords; // recognized keywords
+            jout["start_byte"] = 0;
+            jout["end_byte"] = intent->keywords.length();
         }
         else
         {
